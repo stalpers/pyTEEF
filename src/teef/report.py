@@ -8,9 +8,15 @@ can never become markup.
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import cache
 
+from jinja2 import Environment, PackageLoader, StrictUndefined
+
+from . import SCHEMA_VERSION, __version__
+from .catalog import rule_title
 from .findings import Finding
-from .models import Evidence, Manifest
+from .models import Evidence, FileContent, Manifest
 from .reader import ReadResult
 
 _LOCATION = re.compile(r"^/(evidence|questionnaires)/(\d+)(?:/responses/(\d+))?(?:/|$)")
@@ -116,3 +122,84 @@ def file_status(result: ReadResult, placement: Placement, index: int, path: str)
     if path in result.files and not any(f.rule_id == "TEEF-EV-11" for f in concerns):
         return "matches"
     return "missing or mismatched"
+
+
+# --- rendering --------------------------------------------------------------------
+
+
+def count_class(findings: Sequence[Finding]) -> str:
+    """Return "error" when any finding is an error, "warning" when there are only warnings."""
+    if any(f.severity == "error" for f in findings):
+        return "error"
+    return "warning" if findings else ""
+
+
+@cache
+def _environment() -> Environment:
+    return Environment(
+        loader=PackageLoader("teef", "templates"),
+        autoescape=True,
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+
+
+def _title(result: ReadResult) -> str:
+    manifest = result.manifest
+    if manifest is None:
+        return result.source.name or str(result.source)
+    return manifest.subject.service or manifest.subject.organization.name
+
+
+def render_html(result: ReadResult, *, generated_at: datetime | None = None) -> str:
+    """Return the review report for a read result as a self-contained HTML document."""
+    manifest = result.manifest
+    placement = place_findings(result.findings, manifest)
+    evidence = (manifest.evidence or []) if manifest else []
+    questionnaires = (manifest.questionnaires or []) if manifest else []
+
+    evidence_ids = {item.id: evidence_anchor(item, i) for i, item in enumerate(evidence)}
+    evidence_titles = {item.id: item.title for item in evidence}
+    declared = {
+        item.content.path: (evidence_anchor(item, i), item.title)
+        for i, item in enumerate(evidence)
+        if isinstance(item.content, FileContent)
+    }
+    files = [
+        (path, len(data), *declared.get(path, (None, "undeclared")))
+        for path, data in sorted(result.files.items())
+    ]
+    questionnaire_all = [
+        placement.questionnaires.get(i, [])
+        + [f for (qi, _), found in sorted(placement.responses.items()) if qi == i for f in found]
+        for i in range(len(questionnaires))
+    ]
+    stamp = (generated_at or datetime.now(UTC)).astimezone(UTC)
+
+    template = _environment().get_template("report.html.j2")
+    return template.render(
+        result=result,
+        manifest=manifest,
+        placement=placement,
+        title=_title(result),
+        evidence_ids=evidence_ids,
+        evidence_titles=evidence_titles,
+        evidence_all=[f for found in placement.evidence.values() for f in found],
+        questionnaire_all=questionnaire_all,
+        files=files,
+        file_sizes={path: len(data) for path, data in result.files.items()},
+        has_report_details=any(
+            item.assurance_report is not None or item.certification is not None for item in evidence
+        ),
+        generated_at=stamp.strftime("%Y-%m-%d %H:%M UTC"),
+        teef_version=__version__,
+        schema_version=SCHEMA_VERSION,
+        rule_title=rule_title,
+        count_class=count_class,
+        target=lambda finding: finding_target(finding, manifest),
+        evanchor=evidence_anchor,
+        answer=format_answer,
+        digest=short_digest,
+        file_status=lambda index, path: file_status(result, placement, index, path),
+    )

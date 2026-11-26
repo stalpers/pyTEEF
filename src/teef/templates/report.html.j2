@@ -1,0 +1,266 @@
+{#- TEEF review report. Every value is auto-escaped; never apply |safe to package data. -#}
+{%- macro severity(f) -%}
+<span class="sev sev-{{ f.severity }}">{{ f.severity }}</span>
+{%- endmacro -%}
+{%- macro findings_block(items) -%}
+{% if items %}
+<ul class="findings">
+{% for f in items %}
+  <li class="finding finding-{{ f.severity }}">{{ severity(f) }} <code class="rule">{{ f.rule_id }}</code> <span class="rule-title">{{ rule_title(f.rule_id) }}</span>
+    <div class="message">{{ f.message }}</div>
+  </li>
+{% endfor %}
+</ul>
+{% endif %}
+{%- endmacro -%}
+{%- macro count(items) -%}
+{% if items %}<span class="count count-{{ count_class(items) }}" title="{{ items|length }} finding{{ '' if items|length == 1 else 's' }}">{{ items|length }}</span>{% endif %}
+{%- endmacro -%}
+{%- macro org(o) -%}
+{% if o %}<span class="value">{{ o.name }}</span>{% if o.identifier %} <span class="muted value">({{ o.identifier }})</span>{% endif %}{% endif %}
+{%- endmacro -%}
+{%- macro evidence_link(evidence_id) -%}
+{% if evidence_id in evidence_ids %}<a href="#{{ evidence_ids[evidence_id] }}">{{ evidence_titles[evidence_id] }}</a>{% else %}<span class="value">{{ evidence_id }}</span> <span class="muted">(not in this package)</span>{% endif %}
+{%- endmacro -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEEF review: {{ title }}</title>
+<style>
+{% include "report.css" %}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="contents" aria-label="Contents">
+  <p class="nav-verdict"><span class="pill {{ 'pill-valid' if result.valid else 'pill-invalid' }}">{{ 'VALID' if result.valid else 'INVALID' }}</span></p>
+  <ul>
+    <li><a href="#findings">Findings</a> {{ count(result.findings) }}</li>
+{% if placement.package %}
+    <li><a href="#package">Package-level findings</a> {{ count(placement.package) }}</li>
+{% endif %}
+{% if manifest %}
+    <li><a href="#subject">Subject</a> {{ count(placement.subject) }}</li>
+{% if manifest.evidence %}
+    <li><a href="#evidence">Evidence</a> {{ count(evidence_all) }}
+      <ul>
+{% for item in manifest.evidence %}
+        <li><a href="#{{ evanchor(item, loop.index0) }}">{{ item.title }}</a> {{ count(placement.evidence.get(loop.index0, [])) }}</li>
+{% endfor %}
+      </ul>
+    </li>
+{% endif %}
+{% if manifest.questionnaires %}
+    <li><a href="#questionnaires">Questionnaires</a> {{ count(questionnaire_all|sum(start=[])) }}
+      <ul>
+{% for q in manifest.questionnaires %}
+        <li><a href="#q{{ loop.index0 }}">{{ q.id }} <span class="muted">{{ q.version }}</span></a> {{ count(questionnaire_all[loop.index0]) }}</li>
+{% endfor %}
+      </ul>
+    </li>
+{% endif %}
+{% if files %}
+    <li><a href="#files">Files</a></li>
+{% endif %}
+{% endif %}
+  </ul>
+</nav>
+<main>
+<header>
+  <p class="kicker">TEEF review</p>
+  <h1>{{ title }}</h1>
+{% if manifest %}
+  <dl class="facts">
+    <dt>Publisher</dt><dd>{{ org(manifest.publisher) }}</dd>
+    <dt>Subject</dt><dd>{{ org(manifest.subject.organization) }}</dd>
+    <dt>Generated</dt><dd class="value">{{ manifest.generated_at.strftime("%Y-%m-%d %H:%M:%S UTC") }}</dd>
+    <dt>Package ID</dt><dd><code class="value">{{ manifest.package_id }}</code></dd>
+{% if manifest.supersedes %}
+    <dt>Supersedes</dt><dd><code class="value">{{ manifest.supersedes }}</code></dd>
+{% endif %}
+    <dt>Source</dt><dd class="value">{{ result.source }}</dd>
+  </dl>
+{% else %}
+  <dl class="facts"><dt>Source</dt><dd class="value">{{ result.source }}</dd></dl>
+{% endif %}
+  <p class="verdict"><span class="pill {{ 'pill-valid' if result.valid else 'pill-invalid' }}">{{ 'VALID' if result.valid else 'INVALID' }}</span>
+    {{ result.errors|length }} error{{ '' if result.errors|length == 1 else 's' }}, {{ result.warnings|length }} warning{{ '' if result.warnings|length == 1 else 's' }}</p>
+  <p class="note">This report repeats package content. Handle it with the same care as the package.{% if has_report_details %} It includes details copied from assurance reports or certificates, which may be confidential.{% endif %}</p>
+</header>
+
+<section id="findings">
+  <h2>Findings</h2>
+{% if result.findings %}
+  <table class="summary">
+    <thead><tr><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Finding</th><th scope="col">Concerns</th></tr></thead>
+    <tbody>
+{% for f in result.findings %}
+{% set anchor, label = target(f) %}
+      <tr class="row-{{ f.severity }}"><td>{{ severity(f) }}</td><td><code class="rule">{{ f.rule_id }}</code><div class="rule-title">{{ rule_title(f.rule_id) }}</div></td><td class="value">{{ f.message }}</td><td><a href="#{{ anchor }}">{{ label }}</a></td></tr>
+{% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p>No findings.</p>
+{% endif %}
+</section>
+
+{% if placement.package %}
+<section id="package">
+  <h2>Package-level findings</h2>
+  {{ findings_block(placement.package) }}
+</section>
+{% endif %}
+
+{% if not manifest %}
+<section>
+  <p class="notice">The package content could not be read because the manifest failed the checks above.</p>
+</section>
+{% else %}
+<section id="subject">
+  <h2>Subject</h2>
+  <dl class="facts">
+    <dt>Organisation</dt><dd>{{ org(manifest.subject.organization) }}</dd>
+{% if manifest.subject.service %}
+    <dt>Service</dt><dd class="value">{{ manifest.subject.service }}</dd>
+{% endif %}
+{% set scope = manifest.subject.scope %}
+{% if scope %}
+{% if scope.countries %}<dt>Countries</dt><dd class="value">{{ scope.countries|join(", ") }}</dd>{% endif %}
+{% if scope.components %}<dt>Components</dt><dd class="value">{{ scope.components|join(", ") }}</dd>{% endif %}
+{% if scope.description %}<dt>Description</dt><dd class="value text">{{ scope.description }}</dd>{% endif %}
+{% else %}
+    <dt>Scope</dt><dd class="muted">Not stated</dd>
+{% endif %}
+  </dl>
+  {{ findings_block(placement.subject) }}
+</section>
+
+{% if manifest.evidence %}
+<section id="evidence">
+  <h2>Evidence <span class="muted">({{ manifest.evidence|length }})</span></h2>
+{% for item in manifest.evidence %}
+{% set i = loop.index0 %}
+  <article class="card" id="{{ evanchor(item, i) }}">
+    <h3>{{ item.title }}</h3>
+    <p class="muted"><span class="kind">{{ item.kind }}</span> · <code class="value">{{ item.id }}</code></p>
+    <dl class="facts">
+{% if item.issuer %}<dt>Issuer</dt><dd>{{ org(item.issuer) }}</dd>{% endif %}
+{% if item.issued_on %}<dt>Issued</dt><dd>{{ item.issued_on }}</dd>{% endif %}
+{% if item.valid_from or item.valid_until %}<dt>Valid</dt><dd>{{ item.valid_from or "…" }} to {{ item.valid_until or "…" }}</dd>{% endif %}
+{% if item.coverage_period %}<dt>Covers</dt><dd>{{ item.coverage_period.from_ }} to {{ item.coverage_period.to }}</dd>{% endif %}
+{% if item.collected_at %}<dt>Collected</dt><dd>{{ item.collected_at.strftime("%Y-%m-%d %H:%M UTC") }}</dd>{% endif %}
+{% if item.scope %}<dt>Scope</dt><dd class="value text">{{ item.scope }}</dd>{% endif %}
+{% set c = item.content %}
+{% if c.mode == "inline" %}
+      <dt>Content</dt><dd class="value text inline-text">{{ c.text }}</dd>
+{% elif c.mode == "file" %}
+      <dt>File</dt><dd><code class="value">{{ c.path }}</code> · {{ c.media_type }} · {{ file_sizes.get(c.path, "?") }} bytes · digest {{ file_status(i, c.path) }} <code class="value" title="{{ c.sha256 }}">{{ digest(c.sha256) }}</code></dd>
+{% else %}
+      <dt>Link</dt><dd><span class="value uri">{{ c.uri }}</span>{% if c.media_type %} · {{ c.media_type }}{% endif %}{% if c.sha256 %} · <code class="value" title="{{ c.sha256 }}">{{ digest(c.sha256) }}</code>{% endif %}</dd>
+{% endif %}
+{% if item.related_evidence %}
+      <dt>Related</dt><dd>{% for ref in item.related_evidence %}{{ ref.relationship }} {{ evidence_link(ref.evidence_id) }}{{ "; " if not loop.last }}{% endfor %}</dd>
+{% endif %}
+    </dl>
+{% set cert = item.certification %}
+{% if cert %}
+    <h4>Certificate</h4>
+    <table class="details"><tbody>
+      <tr><th scope="row">Standard</th><td class="value">{{ cert.standard }}</td></tr>
+      <tr><th scope="row">Number</th><td class="value">{{ cert.certificate_number or "Not stated" }}</td></tr>
+      <tr><th scope="row">Certified scope</th><td class="value text">{{ cert.scope }}</td></tr>
+{% if cert.organizations %}<tr><th scope="row">Organisations</th><td>{% for o in cert.organizations %}{{ org(o) }}{{ "; " if not loop.last }}{% endfor %}</td></tr>{% endif %}
+{% if cert.countries %}<tr><th scope="row">Countries</th><td class="value">{{ cert.countries|join(", ") }}</td></tr>{% endif %}
+      <tr><th scope="row">Accreditation body</th><td>{% if cert.accreditation_body %}{{ org(cert.accreditation_body) }}{% else %}<span class="muted">Not stated</span>{% endif %}</td></tr>
+{% if cert.sites %}<tr><th scope="row">Sites</th><td class="value">{{ cert.sites|join("; ") }}</td></tr>{% endif %}
+{% if cert.statement_of_applicability %}<tr><th scope="row">Statement of Applicability</th><td class="value">{% if cert.statement_of_applicability.version %}version {{ cert.statement_of_applicability.version }}{% endif %}{% if cert.statement_of_applicability.date %} of {{ cert.statement_of_applicability.date }}{% endif %}</td></tr>{% endif %}
+{% if cert.last_audit %}<tr><th scope="row">Last audit</th><td>{{ cert.last_audit.date }} ({{ cert.last_audit.type }})</td></tr>{% endif %}
+{% if cert.verification_uri %}<tr><th scope="row">Register entry</th><td class="value uri">{{ cert.verification_uri }}</td></tr>{% endif %}
+    </tbody></table>
+{% endif %}
+{% set ar = item.assurance_report %}
+{% if ar %}
+    <h4>Assurance report</h4>
+    <table class="details"><tbody>
+      <tr><th scope="row">Standard</th><td class="value">{{ ar.standard }}{% if ar.report_type %} {{ ar.report_type }}{% endif %}</td></tr>
+{% if ar.criteria %}<tr><th scope="row">Criteria</th><td class="value">{{ ar.criteria|join(", ") }}</td></tr>{% endif %}
+{% if ar.organizations %}<tr><th scope="row">Organisations</th><td>{% for o in ar.organizations %}{{ org(o) }}{{ "; " if not loop.last }}{% endfor %}</td></tr>{% endif %}
+{% if ar.countries %}<tr><th scope="row">Countries</th><td class="value">{{ ar.countries|join(", ") }}</td></tr>{% endif %}
+{% if ar.opinion %}<tr><th scope="row">Opinion</th><td>{{ ar.opinion }}</td></tr>{% endif %}
+{% if ar.exceptions is not none %}
+      <tr><th scope="row">Exceptions</th><td>{% if ar.exceptions %}<ol class="plain">{% for e in ar.exceptions %}<li>{% if e.reference %}<code class="value">{{ e.reference }}</code> {% endif %}<span class="value text">{{ e.description }}</span>{% if e.management_response %}<div class="muted value text">Management response: {{ e.management_response }}</div>{% endif %}</li>{% endfor %}</ol>{% else %}None reported{% endif %}</td></tr>
+{% endif %}
+{% if ar.subservice_organizations is not none %}
+      <tr><th scope="row">Subservice organisations</th><td>{% if ar.subservice_organizations %}<ul class="plain">{% for s in ar.subservice_organizations %}<li>{{ org(s.organization) }} · {{ s.method }}{% if s.services %} · <span class="value">{{ s.services }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}None named{% endif %}</td></tr>
+{% endif %}
+{% if ar.user_entity_controls is not none %}
+      <tr><th scope="row">User entity controls</th><td>{% if ar.user_entity_controls %}<ul class="plain">{% for u in ar.user_entity_controls %}<li class="value text">{{ u }}</li>{% endfor %}</ul>{% else %}None named{% endif %}</td></tr>
+{% endif %}
+    </tbody></table>
+{% endif %}
+    {{ findings_block(placement.evidence.get(i, [])) }}
+  </article>
+{% endfor %}
+</section>
+{% endif %}
+
+{% if manifest.questionnaires %}
+<section id="questionnaires">
+  <h2>Questionnaires</h2>
+{% for q in manifest.questionnaires %}
+{% set qi = loop.index0 %}
+  <div class="questionnaire" id="q{{ qi }}">
+    <h3><span class="value">{{ q.id }}</span> <span class="muted">version {{ q.version }}</span></h3>
+    {{ findings_block(placement.questionnaires.get(qi, [])) }}
+    <table class="answers">
+      <thead><tr><th scope="col">Question</th><th scope="col">Status</th><th scope="col">Answer</th><th scope="col">Evidence and notes</th></tr></thead>
+      <tbody>
+{% for r in q.responses %}
+{% set rf = placement.responses.get((qi, loop.index0), []) %}
+        <tr id="q{{ qi }}-r{{ loop.index0 }}" class="{{ 'has-findings' if rf }}">
+          <td><code class="value">{{ r.question_id }}</code>{% if r.question_text %}<div class="value text question">{{ r.question_text }}</div>{% endif %}</td>
+          <td>{{ r.status }}</td>
+          <td class="value text">{{ answer(r.answer) }}</td>
+          <td>
+{% if r.evidence_refs %}<ul class="plain">{% for ref in r.evidence_refs %}<li>{{ evidence_link(ref.evidence_id) }}{% if ref.locator %} <span class="muted value">({{ ref.locator }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if r.note %}<div class="value text">{{ r.note }}</div>{% endif %}
+{% if r.mappings %}<div class="muted">Maps to: {% for m in r.mappings %}<span class="value">{{ m.scheme }}{% if m.version %} {{ m.version }}{% endif %} {{ m.id }}</span>{% if m.relationship %} ({{ m.relationship }}){% endif %}{{ "; " if not loop.last }}{% endfor %}</div>{% endif %}
+          </td>
+        </tr>
+{% if rf %}
+        <tr class="findings-row"><td colspan="4">{{ findings_block(rf) }}</td></tr>
+{% endif %}
+{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endfor %}
+</section>
+{% endif %}
+
+{% if files %}
+<section id="files">
+  <h2>Files</h2>
+  <table class="files">
+    <thead><tr><th scope="col">Path</th><th scope="col">Size</th><th scope="col">Declared by</th></tr></thead>
+    <tbody>
+{% for path, size, anchor, label in files %}
+      <tr><td><code class="value">{{ path }}</code></td><td>{{ size }} bytes</td><td>{% if anchor %}<a href="#{{ anchor }}">{{ label }}</a>{% else %}<span class="muted">{{ label }}</span>{% endif %}</td></tr>
+{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endif %}
+
+<footer>
+  <p class="muted">Generated by teef {{ teef_version }} on {{ generated_at }} · TEEF schema {{ schema_version }}</p>
+</footer>
+</main>
+</div>
+</body>
+</html>

@@ -36,6 +36,7 @@ from .models import (  # noqa: E402
 )
 from .package import Package  # noqa: E402
 from .reader import ReadResult, read  # noqa: E402
+from .report import render_html  # noqa: E402
 from .rules import check_package  # noqa: E402
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     "Limits",
     "ReadResult",
     "read",
+    "render_html",
     "rule_title",
     "AssuranceReport",
     "Certification",

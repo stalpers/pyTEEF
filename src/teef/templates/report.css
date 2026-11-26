@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; margin: 0; color: #1d1d1f; }
+main { padding: 16px; }
+.sev-error { color: #9b2318; }
+.sev-warning { color: #7a5300; }
