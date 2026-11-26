@@ -36,8 +36,12 @@ def test_reference_requires_refs() -> None:
 
 def test_reference_rejects_answer() -> None:
     with pytest.raises(ValidationError, match="TEEF-ANS-05"):
-        Response(question_id="Q", status="reference", answer=True,
-                 evidence_refs=[EvidenceRef(evidence_id="a")])
+        Response(
+            question_id="Q",
+            status="reference",
+            answer=True,
+            evidence_refs=[EvidenceRef(evidence_id="a")],
+        )
 
 
 @pytest.mark.parametrize("status", ["unknown", "notApplicable", "withheld"])
@@ -79,8 +83,9 @@ def test_certificate_requires_certification() -> None:
 
 def test_certificate_rejects_common_scope() -> None:
     with pytest.raises(ValidationError, match="TEEF-CERT-03"):
-        Evidence(id="c", kind="certificate", title="Cert", scope="x", certification=CERT,
-                 content=CONTENT)
+        Evidence(
+            id="c", kind="certificate", title="Cert", scope="x", certification=CERT, content=CONTENT
+        )
 
 
 def test_policy_rejects_certification() -> None:
@@ -90,8 +95,13 @@ def test_policy_rejects_certification() -> None:
 
 def test_policy_rejects_assurance_report() -> None:
     with pytest.raises(ValidationError, match="TEEF-AR-01"):
-        Evidence(id="p", kind="policy", title="Policy",
-                 assurance_report=AssuranceReport(standard="SOC 2"), content=CONTENT)
+        Evidence(
+            id="p",
+            kind="policy",
+            title="Policy",
+            assurance_report=AssuranceReport(standard="SOC 2"),
+            content=CONTENT,
+        )
 
 
 def test_empty_exceptions_list_kept() -> None:
@@ -106,7 +116,11 @@ def test_manifest_requires_content() -> None:
 
 def test_manifest_defaults() -> None:
     evidence = Evidence(id="p", kind="policy", title="Policy", content=CONTENT)
-    data = Manifest(publisher=ORG, subject=Subject(organization=ORG), evidence=[evidence]).to_json_dict()
+    data = Manifest(
+        publisher=ORG, subject=Subject(organization=ORG), evidence=[evidence]
+    ).to_json_dict()
     assert data["schemaVersion"] == "0.1.0"
-    assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}", data["packageId"])
+    assert re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}", data["packageId"]
+    )
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", data["generatedAt"])

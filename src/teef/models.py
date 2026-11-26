@@ -56,14 +56,16 @@ Text = Annotated[StrictStr, StringConstraints(pattern=r"\S")]
 Uri = StrictStr
 """A URI. The ``uri`` format itself is checked by the JSON Schema."""
 
-HttpsUri = Annotated[StrictStr, StringConstraints(pattern=r"^https://[^/?#\s@]+(?:[/?#]|(?![\s\S]))")]
-EvidenceId = Annotated[StrictStr, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,127}(?![\s\S])")]
+HttpsUri = Annotated[
+    StrictStr, StringConstraints(pattern=r"^https://[^/?#\s@]+(?:[/?#]|(?![\s\S]))")
+]
+EvidenceId = Annotated[
+    StrictStr, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,127}(?![\s\S])")
+]
 CountryCode = Annotated[StrictStr, StringConstraints(pattern=r"^[A-Z]{2}(?![\s\S])")]
 MediaType = Annotated[
     StrictStr,
-    StringConstraints(
-        pattern=r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*(?![\s\S])"
-    ),
+    StringConstraints(pattern=r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*(?![\s\S])"),
 ]
 Sha256 = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9a-f]{64}(?![\s\S])")]
 FILE_PATH_PATTERN = r"^evidence/[a-z0-9][a-z0-9_-]{0,79}(\.[a-z0-9]{1,12})?(?![\s\S])"
@@ -199,7 +201,9 @@ class ExternalContent(TeefModel):
     sha256: Sha256 | None = None
 
 
-EvidenceContent = Annotated[InlineContent | FileContent | ExternalContent, Field(discriminator="mode")]
+EvidenceContent = Annotated[
+    InlineContent | FileContent | ExternalContent, Field(discriminator="mode")
+]
 
 
 # --- questionnaires ---------------------------------------------------------------

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -73,7 +73,7 @@ def test_bad_dates_rejected(value: object) -> None:
 
 def test_datetime_is_not_a_date() -> None:
     with pytest.raises(ValidationError):
-        CoveragePeriod(from_=datetime(2026, 1, 1, tzinfo=timezone.utc), to=date(2026, 6, 30))
+        CoveragePeriod(from_=datetime(2026, 1, 1, tzinfo=UTC), to=date(2026, 6, 30))
 
 
 def test_coverage_period_serialises_from_key() -> None:
@@ -106,8 +106,12 @@ def test_timestamp_string_round_trips() -> None:
 def test_file_path_pattern_enforced() -> None:
     with pytest.raises(ValidationError):
         FileContent.model_validate(
-            {"mode": "file", "path": "evidence/Report.PDF", "mediaType": "application/pdf",
-             "sha256": SHA}
+            {
+                "mode": "file",
+                "path": "evidence/Report.PDF",
+                "mediaType": "application/pdf",
+                "sha256": SHA,
+            }
         )
 
 

@@ -78,31 +78,45 @@ def check_unique_ids(manifest: dict[str, Any], files: Mapping[str, bytes]) -> li
         evidence_id = item.get("id")
         if isinstance(evidence_id, str):
             if evidence_id in seen:
-                findings.append(_error("TEEF-ID-03", f"duplicate evidence ID {evidence_id!r}",
-                                       f"/evidence/{i}/id"))
+                findings.append(
+                    _error(
+                        "TEEF-ID-03", f"duplicate evidence ID {evidence_id!r}", f"/evidence/{i}/id"
+                    )
+                )
             seen.add(evidence_id)
 
     pairs: set[str] = set()
     for i, questionnaire in _dicts(manifest.get("questionnaires")):
         pair = json.dumps([questionnaire.get("id"), questionnaire.get("version")], default=str)
         if pair in pairs:
-            findings.append(_error("TEEF-ID-03", f"duplicate questionnaire and version {pair}",
-                                   f"/questionnaires/{i}"))
+            findings.append(
+                _error(
+                    "TEEF-ID-03",
+                    f"duplicate questionnaire and version {pair}",
+                    f"/questionnaires/{i}",
+                )
+            )
         pairs.add(pair)
         question_ids: set[str] = set()
         for j, response in _dicts(questionnaire.get("responses")):
             question_id = response.get("questionId")
             if isinstance(question_id, str):
                 if question_id in question_ids:
-                    findings.append(_error("TEEF-ID-03", f"duplicate question ID {question_id!r}",
-                                           f"/questionnaires/{i}/responses/{j}/questionId"))
+                    findings.append(
+                        _error(
+                            "TEEF-ID-03",
+                            f"duplicate question ID {question_id!r}",
+                            f"/questionnaires/{i}/responses/{j}/questionId",
+                        )
+                    )
                 question_ids.add(question_id)
 
     paths: set[str] = set()
     for i, path, _ in _declared_files(manifest):
         if path in paths:
-            findings.append(_error("TEEF-ID-03", f"duplicate file path {path!r}",
-                                   f"/evidence/{i}/content/path"))
+            findings.append(
+                _error("TEEF-ID-03", f"duplicate file path {path!r}", f"/evidence/{i}/content/path")
+            )
         paths.add(path)
 
     return findings
@@ -122,9 +136,13 @@ def check_references(manifest: dict[str, Any], files: Mapping[str, bytes]) -> li
             for k, ref in _dicts(response.get("evidenceRefs")):
                 target = ref.get("evidenceId")
                 if isinstance(target, str) and target not in kinds:
-                    findings.append(_error(
-                        "TEEF-REF-06", f"evidenceRef {target!r} does not resolve",
-                        f"/questionnaires/{i}/responses/{j}/evidenceRefs/{k}/evidenceId"))
+                    findings.append(
+                        _error(
+                            "TEEF-REF-06",
+                            f"evidenceRef {target!r} does not resolve",
+                            f"/questionnaires/{i}/responses/{j}/evidenceRefs/{k}/evidenceId",
+                        )
+                    )
 
     for i, item in _evidence(manifest):
         for k, ref in _dicts(item.get("relatedEvidence")):
@@ -135,22 +153,32 @@ def check_references(manifest: dict[str, Any], files: Mapping[str, bytes]) -> li
             if target == item.get("id"):
                 findings.append(_error("TEEF-REF-05", "evidence references itself", location))
             elif target not in kinds:
-                findings.append(_error("TEEF-REF-06", f"relatedEvidence {target!r} does not resolve",
-                                       location))
+                findings.append(
+                    _error("TEEF-REF-06", f"relatedEvidence {target!r} does not resolve", location)
+                )
             if ref.get("relationship") == "bridges":
                 if item.get("kind") != "bridge-letter":
-                    findings.append(_error(
-                        "TEEF-REF-03", "a bridges reference must appear only on a bridge-letter",
-                        location))
+                    findings.append(
+                        _error(
+                            "TEEF-REF-03",
+                            "a bridges reference must appear only on a bridge-letter",
+                            location,
+                        )
+                    )
                 if target in kinds and kinds[target] != "assurance-report":
-                    findings.append(_error(
-                        "TEEF-REF-04", "a bridges reference must reference an assurance-report",
-                        location))
+                    findings.append(
+                        _error(
+                            "TEEF-REF-04",
+                            "a bridges reference must reference an assurance-report",
+                            location,
+                        )
+                    )
 
     supersedes = manifest.get("supersedes")
     if isinstance(supersedes, str) and supersedes == manifest.get("packageId"):
-        findings.append(_error("TEEF-REF-07", "supersedes equals the package's own packageId",
-                               "/supersedes"))
+        findings.append(
+            _error("TEEF-REF-07", "supersedes equals the package's own packageId", "/supersedes")
+        )
 
     return findings
 
@@ -161,8 +189,11 @@ def check_dates(manifest: dict[str, Any], files: Mapping[str, bytes]) -> list[Fi
     for i, item in _evidence(manifest):
         valid_from, valid_until = _date(item.get("validFrom")), _date(item.get("validUntil"))
         if valid_from and valid_until and valid_from > valid_until:
-            findings.append(_error("TEEF-DATE-03", "validFrom is later than validUntil",
-                                   f"/evidence/{i}/validFrom"))
+            findings.append(
+                _error(
+                    "TEEF-DATE-03", "validFrom is later than validUntil", f"/evidence/{i}/validFrom"
+                )
+            )
 
         period = item.get("coveragePeriod")
         if not isinstance(period, dict):
@@ -172,16 +203,20 @@ def check_dates(manifest: dict[str, Any], files: Mapping[str, bytes]) -> list[Fi
             continue
         location = f"/evidence/{i}/coveragePeriod"
         if start > end:
-            findings.append(_error("TEEF-DATE-03", "coveragePeriod.from is later than to", location))
+            findings.append(
+                _error("TEEF-DATE-03", "coveragePeriod.from is later than to", location)
+            )
 
         report = item.get("assuranceReport")
         report_type = report.get("reportType") if isinstance(report, dict) else None
         if report_type == "type-1" and start != end:
-            findings.append(_error("TEEF-AR-02", "a type-1 report must cover a single date",
-                                   location))
+            findings.append(
+                _error("TEEF-AR-02", "a type-1 report must cover a single date", location)
+            )
         if report_type == "type-2" and start >= end:
-            findings.append(_error("TEEF-AR-03", "a type-2 report must cover more than one date",
-                                   location))
+            findings.append(
+                _error("TEEF-AR-03", "a type-2 report must cover more than one date", location)
+            )
     return findings
 
 
@@ -199,17 +234,24 @@ def check_files(manifest: dict[str, Any], files: Mapping[str, bytes]) -> list[Fi
 
         for segment in path.split("/"):
             if segment.split(".")[0].upper() in RESERVED_NAMES:
-                findings.append(_error("TEEF-ARC-03", f"{path!r} uses a reserved device name",
-                                       f"{location}/path"))
+                findings.append(
+                    _error(
+                        "TEEF-ARC-03", f"{path!r} uses a reserved device name", f"{location}/path"
+                    )
+                )
                 break
 
     folded: dict[str, str] = {}
     for path, i in declared.items():
         other = folded.setdefault(path.casefold(), path)
         if other != path:
-            findings.append(_error(
-                "TEEF-ARC-06", f"{path!r} collides with {other!r} when compared case-insensitively",
-                f"/evidence/{i}/content/path"))
+            findings.append(
+                _error(
+                    "TEEF-ARC-06",
+                    f"{path!r} collides with {other!r} when compared case-insensitively",
+                    f"/evidence/{i}/content/path",
+                )
+            )
 
     for path in sorted(files):
         if path not in declared and path not in SIGNATURE_FILES:
@@ -220,12 +262,25 @@ def check_files(manifest: dict[str, Any], files: Mapping[str, bytes]) -> list[Fi
 
 CONTENT_CHECKS: list[Check] = [check_unique_ids, check_references, check_dates, check_files]
 
-IMPLEMENTED_RULES = frozenset({
-    "TEEF-SCHEMA-01", "TEEF-SCHEMA-02", "TEEF-ID-03",
-    "TEEF-REF-03", "TEEF-REF-04", "TEEF-REF-05", "TEEF-REF-06", "TEEF-REF-07",
-    "TEEF-DATE-03", "TEEF-AR-02", "TEEF-AR-03",
-    "TEEF-EV-11", "TEEF-ARC-01", "TEEF-ARC-03", "TEEF-ARC-06",
-})
+IMPLEMENTED_RULES = frozenset(
+    {
+        "TEEF-SCHEMA-01",
+        "TEEF-SCHEMA-02",
+        "TEEF-ID-03",
+        "TEEF-REF-03",
+        "TEEF-REF-04",
+        "TEEF-REF-05",
+        "TEEF-REF-06",
+        "TEEF-REF-07",
+        "TEEF-DATE-03",
+        "TEEF-AR-02",
+        "TEEF-AR-03",
+        "TEEF-EV-11",
+        "TEEF-ARC-01",
+        "TEEF-ARC-03",
+        "TEEF-ARC-06",
+    }
+)
 
 
 def check_package(manifest: dict[str, Any], files: Mapping[str, bytes]) -> list[Finding]:

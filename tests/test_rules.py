@@ -20,14 +20,23 @@ BASE: dict[str, Any] = {
             "id": "https://buyer.example/q",
             "version": "1",
             "responses": [
-                {"questionId": "Q-01", "status": "answered", "answer": True,
-                 "evidenceRefs": [{"evidenceId": "policy"}]}
+                {
+                    "questionId": "Q-01",
+                    "status": "answered",
+                    "answer": True,
+                    "evidenceRefs": [{"evidenceId": "policy"}],
+                }
             ],
         }
     ],
     "evidence": [
-        {"id": "policy", "kind": "policy", "title": "Policy", "scope": "All.",
-         "content": {"mode": "inline", "text": "Example."}},
+        {
+            "id": "policy",
+            "kind": "policy",
+            "title": "Policy",
+            "scope": "All.",
+            "content": {"mode": "inline", "text": "Example."},
+        },
     ],
 }
 
@@ -37,21 +46,36 @@ def manifest() -> dict[str, Any]:
 
 
 def file_item(id: str, path: str, sha: str = SHA) -> dict[str, Any]:
-    return {"id": id, "kind": "other", "title": "File", "scope": "All.",
-            "content": {"mode": "file", "path": path, "mediaType": "text/plain", "sha256": sha}}
+    return {
+        "id": id,
+        "kind": "other",
+        "title": "File",
+        "scope": "All.",
+        "content": {"mode": "file", "path": path, "mediaType": "text/plain", "sha256": sha},
+    }
 
 
 def report(id: str, report_type: str, start: str, end: str) -> dict[str, Any]:
-    return {"id": id, "kind": "assurance-report", "title": "SOC 2", "scope": "All.",
-            "coveragePeriod": {"from": start, "to": end},
-            "assuranceReport": {"standard": "SOC 2", "reportType": report_type},
-            "content": {"mode": "inline", "text": "Report."}}
+    return {
+        "id": id,
+        "kind": "assurance-report",
+        "title": "SOC 2",
+        "scope": "All.",
+        "coveragePeriod": {"from": start, "to": end},
+        "assuranceReport": {"standard": "SOC 2", "reportType": report_type},
+        "content": {"mode": "inline", "text": "Report."},
+    }
 
 
 def bridge(id: str, target: str, kind: str = "bridge-letter") -> dict[str, Any]:
-    return {"id": id, "kind": kind, "title": "Bridge", "scope": "All.",
-            "relatedEvidence": [{"evidenceId": target, "relationship": "bridges"}],
-            "content": {"mode": "inline", "text": "Bridge."}}
+    return {
+        "id": id,
+        "kind": kind,
+        "title": "Bridge",
+        "scope": "All.",
+        "relatedEvidence": [{"evidenceId": target, "relationship": "bridges"}],
+        "content": {"mode": "inline", "text": "Bridge."},
+    }
 
 
 def rule_ids(m: dict[str, Any], files: dict[str, bytes] | None = None) -> set[str]:
@@ -102,8 +126,10 @@ def test_duplicate_file_path() -> None:
 
 def test_bridges_from_non_bridge_letter() -> None:
     m = manifest()
-    m["evidence"] += [report("soc2", "type-2", "2025-07-01", "2026-06-30"),
-                      bridge("b", "soc2", kind="other")]
+    m["evidence"] += [
+        report("soc2", "type-2", "2025-07-01", "2026-06-30"),
+        bridge("b", "soc2", kind="other"),
+    ]
     assert rule_ids(m) == {"TEEF-REF-03"}
 
 

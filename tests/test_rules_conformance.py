@@ -41,8 +41,9 @@ def test_conformance_case(case: Path) -> None:
 
     package = case / "package"
     manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
-    reported = {f.rule_id for f in check_package(manifest, package_files(package))
-                if f.severity == "error"}
+    reported = {
+        f.rule_id for f in check_package(manifest, package_files(package)) if f.severity == "error"
+    }
 
     if expected["result"] == "valid":
         assert reported == set()

@@ -27,23 +27,46 @@ FIXED_TIME = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 
 
 def new_package(**kwargs: object) -> Package:
-    return Package(publisher=SUPPLIER, subject=Subject(organization=SUPPLIER, service="Backup"),
-                   **kwargs)  # type: ignore[arg-type]
+    return Package(
+        publisher=SUPPLIER, subject=Subject(organization=SUPPLIER, service="Backup"), **kwargs
+    )  # type: ignore[arg-type]
 
 
 def example_package() -> Package:
     pkg = new_package(package_id=FIXED_ID, generated_at=FIXED_TIME)
-    pkg.add_evidence(Evidence(id="backup-policy", kind="policy", title="Backup policy summary",
-                              content=InlineContent(text="RPO is 24 hours.")))
-    pkg.attach_file(id="subprocessors", kind="subprocessor-list", title="Subprocessor list",
-                    source=SUBPROCESSORS, filename="subprocessors.json", issuer=SUPPLIER,
-                    valid_from=date(2026, 11, 1))
-    pkg.add_questionnaire(Questionnaire(id="https://buyer.example/q", version="2026-11", responses=[
-        Response(question_id="CERT-01", status="answered", answer=True,
-                 evidence_refs=[EvidenceRef(evidence_id="subprocessors")]),
-        Response(question_id="FLAG", status="answered", answer=False),
-        Response(question_id="COUNT", status="answered", answer=0),
-    ]))
+    pkg.add_evidence(
+        Evidence(
+            id="backup-policy",
+            kind="policy",
+            title="Backup policy summary",
+            content=InlineContent(text="RPO is 24 hours."),
+        )
+    )
+    pkg.attach_file(
+        id="subprocessors",
+        kind="subprocessor-list",
+        title="Subprocessor list",
+        source=SUBPROCESSORS,
+        filename="subprocessors.json",
+        issuer=SUPPLIER,
+        valid_from=date(2026, 11, 1),
+    )
+    pkg.add_questionnaire(
+        Questionnaire(
+            id="https://buyer.example/q",
+            version="2026-11",
+            responses=[
+                Response(
+                    question_id="CERT-01",
+                    status="answered",
+                    answer=True,
+                    evidence_refs=[EvidenceRef(evidence_id="subprocessors")],
+                ),
+                Response(question_id="FLAG", status="answered", answer=False),
+                Response(question_id="COUNT", status="answered", answer=0),
+            ],
+        )
+    )
     return pkg
 
 
@@ -80,8 +103,9 @@ def test_rebuild_spec_example(spec_dir: Path, tmp_path: Path) -> None:
     folder = spec_dir / "docs/examples/supplier-package"
     original = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     attachment = (folder / "evidence/subprocessors.json").read_bytes()
-    pkg = Package.from_manifest(Manifest.model_validate(original),
-                                {"evidence/subprocessors.json": attachment})
+    pkg = Package.from_manifest(
+        Manifest.model_validate(original), {"evidence/subprocessors.json": attachment}
+    )
     assert pkg.check() == []
     out = pkg.write_dir(tmp_path / "out")
     assert json.loads((out / "manifest.json").read_text(encoding="utf-8")) == original
@@ -102,10 +126,19 @@ def test_false_and_zero_survive() -> None:
 
 def test_write_refuses_invalid(tmp_path: Path) -> None:
     pkg = new_package()
-    pkg.add_questionnaire(Questionnaire(id="https://buyer.example/q", version="1", responses=[
-        Response(question_id="Q", status="reference",
-                 evidence_refs=[EvidenceRef(evidence_id="missing")]),
-    ]))
+    pkg.add_questionnaire(
+        Questionnaire(
+            id="https://buyer.example/q",
+            version="1",
+            responses=[
+                Response(
+                    question_id="Q",
+                    status="reference",
+                    evidence_refs=[EvidenceRef(evidence_id="missing")],
+                ),
+            ],
+        )
+    )
     target = tmp_path / "package.zip"
     with pytest.raises(PackageValidationError) as info:
         pkg.write_zip(target)
@@ -131,7 +164,9 @@ def test_write_dir_refuses_nonempty(tmp_path: Path) -> None:
 def test_write_dir_into_empty_existing_folder(tmp_path: Path) -> None:
     out = example_package().write_dir(tmp_path)
     assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
-        "evidence/subprocessors.json", "manifest.json"]
+        "evidence/subprocessors.json",
+        "manifest.json",
+    ]
 
 
 def test_write_zip_overwrite(tmp_path: Path) -> None:
@@ -143,15 +178,23 @@ def test_write_zip_overwrite(tmp_path: Path) -> None:
     assert "manifest.json" in read_zip(target)
 
 
-@pytest.mark.parametrize("filename", ["Report.PDF", "my report.pdf", "../x.pdf", "data.xyz", "data"])
+@pytest.mark.parametrize(
+    "filename", ["Report.PDF", "my report.pdf", "../x.pdf", "data.xyz", "data"]
+)
 def test_attach_file_rejects_filename(filename: str) -> None:
     with pytest.raises(ValueError):
         new_package().attach_file(id="a", kind="other", title="A", source=b"x", filename=filename)
 
 
 def test_attach_file_with_explicit_media_type() -> None:
-    evidence = new_package().attach_file(id="a", kind="other", title="A", source=b"x",
-                                         filename="data.xyz", media_type="application/x-example")
+    evidence = new_package().attach_file(
+        id="a",
+        kind="other",
+        title="A",
+        source=b"x",
+        filename="data.xyz",
+        media_type="application/x-example",
+    )
     assert evidence.content.to_json_dict()["mediaType"] == "application/x-example"
 
 
@@ -163,22 +206,31 @@ def test_attach_bytes_requires_filename() -> None:
 def test_duplicate_ids_rejected_early() -> None:
     pkg = example_package()
     with pytest.raises(ValueError, match="backup-policy"):
-        pkg.add_evidence(Evidence(id="backup-policy", kind="policy", title="Again",
-                                  content=InlineContent(text="x")))
+        pkg.add_evidence(
+            Evidence(
+                id="backup-policy", kind="policy", title="Again", content=InlineContent(text="x")
+            )
+        )
 
 
 def test_duplicate_questionnaire_rejected_early() -> None:
     pkg = example_package()
     with pytest.raises(ValueError):
-        pkg.add_questionnaire(Questionnaire(id="https://buyer.example/q", version="2026-11",
-                                            responses=[Response(question_id="Q", status="unknown")]))
+        pkg.add_questionnaire(
+            Questionnaire(
+                id="https://buyer.example/q",
+                version="2026-11",
+                responses=[Response(question_id="Q", status="unknown")],
+            )
+        )
 
 
 def test_duplicate_file_path_rejected_early() -> None:
     pkg = example_package()
     with pytest.raises(ValueError, match="subprocessors.json"):
-        pkg.attach_file(id="other", kind="other", title="X", source=b"y",
-                        filename="subprocessors.json")
+        pkg.attach_file(
+            id="other", kind="other", title="X", source=b"y", filename="subprocessors.json"
+        )
     assert pkg.files["evidence/subprocessors.json"] == SUBPROCESSORS
 
 

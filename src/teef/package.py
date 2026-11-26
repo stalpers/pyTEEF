@@ -64,7 +64,9 @@ class Package:
         self.files: dict[str, bytes] = {}
 
     @classmethod
-    def from_manifest(cls, manifest: Manifest, files: Mapping[str, bytes] | None = None) -> "Package":
+    def from_manifest(
+        cls, manifest: Manifest, files: Mapping[str, bytes] | None = None
+    ) -> "Package":
         """Return a package holding an existing manifest and its attachment bytes."""
         package = cls(
             manifest.publisher,
@@ -136,8 +138,9 @@ class Package:
                 raise ValueError(f"cannot guess the media type of {filename!r}; pass media_type")
             media_type = guessed.lower()
 
-        content = FileContent(path=path, media_type=media_type,
-                              sha256=hashlib.sha256(data).hexdigest())
+        content = FileContent(
+            path=path, media_type=media_type, sha256=hashlib.sha256(data).hexdigest()
+        )
         evidence = self.add_evidence(
             Evidence(id=id, kind=kind, title=title, content=content, **metadata)
         )
@@ -165,8 +168,14 @@ class Package:
     def check(self) -> list[Finding]:
         """Check the manifest as it would be written, and the attached files."""
         if not self.questionnaires and not self.evidence:
-            return [Finding("TEEF-PKG-07", "error",
-                            "package must contain questionnaire responses, evidence, or both", "/")]
+            return [
+                Finding(
+                    "TEEF-PKG-07",
+                    "error",
+                    "package must contain questionnaire responses, evidence, or both",
+                    "/",
+                )
+            ]
         return check_package(json.loads(self.manifest_bytes()), self.files)
 
     def _checked_manifest_bytes(self) -> bytes:
