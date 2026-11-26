@@ -130,3 +130,23 @@ def test_python_m_teef(tmp_path: Path) -> None:
     )
     assert run.returncode == 0, run.stderr
     assert run.stdout.startswith("VALID")
+
+
+def test_basedir(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    assert main(["verify", str(folder / "manifest.json"), "--basedir", str(folder)]) == 0
+    assert capsys.readouterr().out.startswith("VALID")
+
+
+@pytest.mark.parametrize("target", ["zip", "missing"])
+def test_basedir_usage_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    if target == "zip":
+        args = ["verify", str(valid_zip(tmp_path)), "--basedir", str(folder)]
+    else:
+        args = ["verify", str(folder / "manifest.json"), "--basedir", str(tmp_path / "nope")]
+    assert main(args) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("teef: error:") and "Traceback" not in err

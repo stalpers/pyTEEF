@@ -53,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("path", type=Path, help="package folder, ZIP archive, or manifest.json")
     verify.add_argument(
+        "--basedir",
+        type=Path,
+        metavar="DIR",
+        help="when PATH is a manifest file, read the package files from DIR",
+    )
+    verify.add_argument(
         "--previous",
         action="append",
         type=Path,
@@ -168,11 +174,13 @@ def to_json(result: ReadResult) -> dict[str, Any]:
 def _verify(args: argparse.Namespace) -> int:
     context = _context(args)
     try:
-        result = read(args.path, context)
-    except FileNotFoundError:
-        raise UsageError(f"no such file or folder: {args.path}") from None
+        result = read(args.path, context, base_dir=args.basedir)
+    except FileNotFoundError as error:
+        raise UsageError(str(error)) from None
+    except ValueError as error:
+        raise UsageError(f"--basedir {str(error).removeprefix('base_dir ')}") from None
     except OSError as error:
-        raise UsageError(f"cannot read {args.path}: {error.strerror}") from None
+        raise UsageError(f"cannot read {error.filename or args.path}: {error.strerror}") from None
     if args.json:
         sys.stdout.write(json.dumps(to_json(result), indent=2, ensure_ascii=False) + "\n")
     else:

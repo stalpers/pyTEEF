@@ -76,3 +76,45 @@ def test_manifest_inside_folder_hints_at_folder(tmp_path: Path) -> None:
     missing = [f for f in result.errors if f.rule_id == "TEEF-EV-11"]
     assert missing
     assert all("pass the folder" in f.message for f in missing)
+
+
+def test_base_dir_reads_declared_files(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    result = read(folder / "manifest.json", base_dir=folder)
+    assert result.valid
+    assert set(result.files) == {"evidence/subprocessors.json"}
+
+
+def test_base_dir_reports_undeclared_files(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    (folder / "evidence" / "extra.txt").write_bytes(b"x")
+    result = read(folder / "manifest.json", base_dir=folder)
+    assert {f.rule_id for f in result.errors} == {"TEEF-ARC-01"}
+
+
+def test_base_dir_elsewhere(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    manifest = tmp_path / "copy.json"
+    manifest.write_bytes((folder / "manifest.json").read_bytes())
+    (folder / "manifest.json").unlink()
+    assert read(manifest, base_dir=folder).valid
+
+
+def test_base_dir_only_for_bare_manifest(tmp_path: Path) -> None:
+    pkg = example_package()
+    with pytest.raises(ValueError, match="base_dir"):
+        read(pkg.write_zip(tmp_path / "p.zip"), base_dir=tmp_path)
+    with pytest.raises(ValueError, match="base_dir"):
+        read(pkg.write_dir(tmp_path / "d"), base_dir=tmp_path)
+
+
+def test_base_dir_missing(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    with pytest.raises(FileNotFoundError):
+        read(folder / "manifest.json", base_dir=tmp_path / "nope")
+
+
+def test_missing_file_hint_mentions_basedir(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    result = read(folder / "manifest.json")
+    assert all("--basedir" in f.message for f in result.errors if f.rule_id == "TEEF-EV-11")

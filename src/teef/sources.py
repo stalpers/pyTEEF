@@ -39,7 +39,8 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or bool(is_junction and is_junction())
 
 
-def _open_folder(root: Path, limits: Limits) -> RawPackage:
+def _open_folder(root: Path, limits: Limits, *, with_manifest: bool = True) -> RawPackage:
+    """Read a package folder. Without ``with_manifest``, a root manifest.json is ignored."""
     raw = RawPackage()
     regular: list[tuple[str, Path]] = []
     for current, dirnames, filenames in os.walk(root, followlinks=False):
@@ -54,7 +55,7 @@ def _open_folder(root: Path, limits: Limits) -> RawPackage:
             rel = path.relative_to(root).as_posix()
             if _is_link(path):
                 raw.error("TEEF-ARC-04", f"{rel!r} is a link, not a file")
-            elif path.is_file():
+            elif path.is_file() and (with_manifest or rel != MANIFEST):
                 regular.append((rel, path))
 
     if len(regular) > limits.max_entries:
@@ -73,7 +74,7 @@ def _open_folder(root: Path, limits: Limits) -> RawPackage:
             raw.manifest_bytes = data
         else:
             raw.files[rel] = data
-    if raw.manifest_bytes is None:
+    if with_manifest and raw.manifest_bytes is None:
         raw.error("TEEF-PKG-04", "no manifest.json at the package root")
     return raw
 
@@ -199,14 +200,36 @@ def _open_zip(path: Path, limits: Limits) -> RawPackage:
     return raw
 
 
-def open_source(path: Path, limits: Limits) -> RawPackage:
-    """Read a folder, ZIP archive, or bare manifest. Raises FileNotFoundError if missing."""
+def open_source(path: Path, limits: Limits, base_dir: Path | None = None) -> RawPackage:
+    """Read a folder, ZIP archive, or bare manifest. Raises FileNotFoundError if missing.
+
+    With ``base_dir``, ``path`` must be a bare manifest, and the package files are read
+    from ``base_dir`` with the same checks as a package folder. A manifest.json in
+    ``base_dir`` is ignored.
+    """
     if not path.exists():
         raise FileNotFoundError(f"no such file or folder: {path}")
     if path.is_dir():
+        if base_dir is not None:
+            raise ValueError("base_dir applies only to a manifest file, not to a folder")
         return _open_folder(path, limits)
     with path.open("rb") as handle:
         magic = handle.read(len(ZIP_MAGIC))
     if magic == ZIP_MAGIC:
+        if base_dir is not None:
+            raise ValueError("base_dir applies only to a manifest file, not to a ZIP archive")
         return _open_zip(path, limits)
-    return _open_bare_manifest(path, limits)
+    if base_dir is None:
+        return _open_bare_manifest(path, limits)
+
+    if not base_dir.exists():
+        raise FileNotFoundError(f"no such folder: {base_dir}")
+    if not base_dir.is_dir():
+        raise NotADirectoryError(f"not a folder: {base_dir}")
+    raw = _open_bare_manifest(path, limits)
+    if raw.manifest_bytes is None:
+        return raw
+    folder = _open_folder(base_dir, limits, with_manifest=False)
+    raw.files = folder.files
+    raw.findings += folder.findings
+    return raw

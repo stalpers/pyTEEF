@@ -124,6 +124,7 @@ Errors mean the package must be rejected. Warnings are findings the reviewer mus
 
 | Option | Use |
 |---|---|
+| `--basedir DIR` | When the path is a `manifest.json`, read the package files from `DIR`, checked like a package folder. A `manifest.json` in `DIR` is ignored. |
 | `--previous MANIFEST` | A manifest you received before, for package ID reuse and `supersedes` checks. Repeatable. |
 | `--intake-date YYYY-MM-DD` | The date you take the package in, for expiry. Defaults to the package's generation date. |
 | `--known-questionnaire URI VERSION` | A questionnaire you know. Repeatable. When given, other questionnaires are reported. |

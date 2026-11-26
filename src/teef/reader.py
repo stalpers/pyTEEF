@@ -56,19 +56,32 @@ def _hint_folder(finding: Finding, source: Path) -> Finding:
         return finding
     if not (source.parent / "evidence").is_dir():
         return finding
-    hint = f"; to check the package folder, pass the folder {source.parent} instead"
+    hint = (
+        f"; to include the package's files, pass the folder {source.parent} instead, "
+        f"or use --basedir {source.parent}"
+    )
     return replace(finding, message=finding.message + hint)
 
 
-def read(path: str | os.PathLike[str], context: Context | None = None) -> ReadResult:
+def read(
+    path: str | os.PathLike[str],
+    context: Context | None = None,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+) -> ReadResult:
     """Open and verify a package given as a folder, a ZIP archive, or a bare manifest.
 
+    With ``base_dir``, ``path`` is a manifest file and the package files are read from
+    ``base_dir``, checked like a package folder.
+
     Package content never makes this raise: problems are reported as findings. Raises
-    FileNotFoundError when ``path`` does not exist, and OSError when it cannot be read.
+    FileNotFoundError when ``path`` or ``base_dir`` does not exist, OSError when either
+    cannot be read, and ValueError when ``base_dir`` is given for a folder or ZIP archive.
     """
     context = context or Context()
     source = Path(path)
-    raw = open_source(source, context.limits)
+    folder = Path(base_dir) if base_dir is not None else None
+    raw = open_source(source, context.limits, folder)
     findings = list(raw.findings)
     manifest_model: Manifest | None = None
 
@@ -92,7 +105,7 @@ def read(path: str | os.PathLike[str], context: Context | None = None) -> ReadRe
                         )
                     )
 
-    if source.is_file() and raw.manifest_bytes is not None and not raw.files:
+    if folder is None and source.is_file() and raw.manifest_bytes is not None and not raw.files:
         findings = [_hint_folder(f, source) for f in findings]
 
     return ReadResult(
