@@ -157,10 +157,15 @@ def _environment() -> Environment:
     )
 
 
+def _source_name(result: ReadResult) -> str:
+    """Return the name of the file or folder that was read, without its local path."""
+    return result.source.resolve().name or str(result.source)
+
+
 def _title(result: ReadResult) -> str:
     manifest = result.manifest
     if manifest is None:
-        return result.source.name or str(result.source)
+        return _source_name(result)
     return manifest.subject.service or manifest.subject.organization.name
 
 
@@ -195,6 +200,7 @@ def render_html(result: ReadResult, *, generated_at: datetime | None = None) -> 
         manifest=manifest,
         placement=placement,
         title=_title(result),
+        source_name=_source_name(result),
         evidence_ids=evidence_ids,
         evidence_titles=evidence_titles,
         evidence_all=[f for found in placement.evidence.values() for f in found],

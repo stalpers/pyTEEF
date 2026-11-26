@@ -187,3 +187,18 @@ def test_css_requirements(spec_dir: Path) -> None:
         "min-width: 900px",
     ):
         assert needle in html, needle
+
+
+def test_source_shows_name_not_local_path(tmp_path: Path) -> None:
+    org = Organization(name="Supplier AG")
+    pkg = Package(publisher=org, subject=Subject(organization=org))
+    pkg.add_evidence(
+        Evidence(
+            id="p", kind="policy", title="Policy", scope="All.", content=InlineContent(text="x")
+        )
+    )
+    path = pkg.write_zip(tmp_path / "private-folder" / "incoming.zip")
+    html = render_html(read(path), generated_at=GENERATED)
+    assert "incoming.zip" in html
+    assert "private-folder" not in html
+    assert str(tmp_path) not in html
