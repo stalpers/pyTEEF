@@ -130,6 +130,7 @@ Errors mean the package must be rejected. Warnings are findings the reviewer mus
 | `--known-questionnaire URI VERSION` | A questionnaire you know. Repeatable. When given, other questionnaires are reported. |
 | `--max-archive-bytes`, `--max-entries`, `--max-expanded-bytes` | Archive limits. Defaults: 100 MiB, 1000 entries, 200 MiB. |
 | `--json` | Print `{"source", "result", "packageId", "errors", "warnings"}`, each finding with `ruleId`, `title`, `message` and `location`. |
+| `--html FILE` | Also write the HTML review report to `FILE`, replacing an existing file. |
 
 ZIP archives are read in memory and never extracted. Entry names, links, duplicates and limits are checked before any entry is read.
 
@@ -171,7 +172,23 @@ Besides every check above, reading adds:
 | TEEF-URI-06 | An external link that appears to carry credentials |
 | TEEF-SIG-12 | A signature or timestamp file that teef does not verify |
 
-Not covered yet: verifying signatures and timestamps, decryption, checks against questionnaire definitions (TEEF-ANS-11, 14), and an HTML report.
+Not covered yet: verifying signatures and timestamps, decryption, and checks against questionnaire definitions (TEEF-ANS-11, 14).
+
+## Review report
+
+```text
+uv run teef verify package.zip --html report.html
+```
+
+This writes a self-contained HTML review document next to the usual output:
+
+- **Layout:** a contents sidebar with finding counts per section and evidence item, then the verdict and findings summary, the subject and its scope, every evidence item (issuer, dates, scope, certificate and assurance report details), the questionnaire answers, and the files.
+- **Findings:** each finding appears in the summary and again next to the item it concerns.
+- **Print:** the report prints cleanly on A4, with the contents list on page 1.
+- **Safety:** the report contains no scripts and loads nothing from outside. Supplier links are shown as text, never as clickable links.
+- **Confidentiality:** the report repeats package content, so a note at the top asks the reader to handle it like the package.
+
+From Python: `html = teef.render_html(teef.read("package.zip"))`.
 
 ## Development
 

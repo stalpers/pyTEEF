@@ -150,3 +150,43 @@ def test_basedir_usage_errors(
     assert main(args) == 2
     err = capsys.readouterr().err
     assert err.startswith("teef: error:") and "Traceback" not in err
+
+
+def test_html_report_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "report.html"
+    assert main(["verify", str(valid_zip(tmp_path)), "--html", str(out)]) == 0
+    html = out.read_text(encoding="utf-8")
+    assert html.startswith("<!doctype html>") and "VALID" in html
+    assert capsys.readouterr().out.startswith("VALID")
+
+
+def test_html_report_for_invalid_package(tmp_path: Path) -> None:
+    out = tmp_path / "report.html"
+    assert main(["verify", str(invalid_manifest(tmp_path)), "--html", str(out)]) == 1
+    assert "TEEF-REF-06" in out.read_text(encoding="utf-8")
+
+
+def test_html_report_replaces_existing(tmp_path: Path) -> None:
+    out = tmp_path / "report.html"
+    out.write_text("old", encoding="utf-8")
+    assert main(["verify", str(valid_zip(tmp_path)), "--html", str(out)]) == 0
+    assert out.read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+def test_html_report_unwritable(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["verify", str(valid_zip(tmp_path)), "--html", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out.startswith("VALID")
+    assert captured.err.startswith("teef: error: cannot write")
+
+
+def test_html_report_utf8_on_cp1252_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pkg = example_package()
+    pkg.evidence[0].title = "東京 backup policy"
+    path = pkg.write_zip(tmp_path / "p.zip")
+    out = tmp_path / "report.html"
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
+    assert main(["verify", str(path), "--html", str(out)]) == 0
+    assert "東京 backup policy" in out.read_bytes().decode("utf-8")

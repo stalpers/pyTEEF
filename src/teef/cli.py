@@ -13,6 +13,7 @@ from .context import Context, Limits
 from .findings import Finding
 from .parsing import parse_manifest
 from .reader import ReadResult, read
+from .report import render_html
 
 EXIT_VALID, EXIT_INVALID, EXIT_USAGE = 0, 1, 2
 
@@ -90,6 +91,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-expanded-bytes", type=_positive_int, default=defaults.max_expanded_bytes, metavar="N"
     )
     verify.add_argument("--json", action="store_true", help="print the result as JSON")
+    verify.add_argument(
+        "--html",
+        type=Path,
+        metavar="FILE",
+        help="also write the HTML review report to FILE (replaces an existing file)",
+    )
     return parser
 
 
@@ -185,6 +192,12 @@ def _verify(args: argparse.Namespace) -> int:
         sys.stdout.write(json.dumps(to_json(result), indent=2, ensure_ascii=False) + "\n")
     else:
         sys.stdout.write(format_text(result))
+    if args.html is not None:
+        sys.stdout.flush()
+        try:
+            args.html.write_text(render_html(result), encoding="utf-8")
+        except OSError as error:
+            raise UsageError(f"cannot write {args.html}: {error.strerror}") from None
     return EXIT_VALID if result.valid else EXIT_INVALID
 
 
