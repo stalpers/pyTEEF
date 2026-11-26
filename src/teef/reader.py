@@ -14,7 +14,7 @@ from .models import Manifest
 from .parsing import parse_manifest
 from .recipient import run_recipient_checks
 from .rules import check_package
-from .sources import open_source
+from .sources import EncryptionInfo, open_source
 
 SCHEMA_RULES = frozenset({"TEEF-SCHEMA-01", "TEEF-SCHEMA-02"})
 
@@ -31,6 +31,8 @@ class ReadResult:
     """The exact manifest bytes as received."""
     files: Mapping[str, bytes]
     """Declared files that were read, keyed by declared path."""
+    encryption: EncryptionInfo | None = None
+    """What the package was encrypted for, when it was a JWE."""
 
     @property
     def errors(self) -> tuple[Finding, ...]:
@@ -81,7 +83,7 @@ def read(
     context = context or Context()
     source = Path(path)
     folder = Path(base_dir) if base_dir is not None else None
-    raw = open_source(source, context.limits, folder)
+    raw = open_source(source, context.limits, folder, context.decryption_key)
     findings = list(raw.findings)
     manifest_model: Manifest | None = None
 
@@ -114,4 +116,5 @@ def read(
         manifest=manifest_model,
         manifest_bytes=raw.manifest_bytes,
         files=MappingProxyType(dict(raw.files)),
+        encryption=raw.encryption,
     )

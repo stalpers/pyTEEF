@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from joserfc.jwk import KeySet, RSAKey
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -34,6 +36,12 @@ class Context:
     intake_date: date | None = None
     known_questionnaires: frozenset[tuple[str, str]] | None = None
     limits: Limits = field(default=DEFAULT_LIMITS)
+    trusted_keys: KeySet | None = None
+    """Public keys whose signatures are trusted (used when verifying signatures)."""
+    decryption_key: RSAKey | None = None
+    """The recipient's private key, for decrypting an encrypted package."""
+    require_signature: bool = False
+    """Report an unsigned package as an error."""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "previous_packages", tuple(self.previous_packages))

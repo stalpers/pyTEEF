@@ -38,11 +38,13 @@ from .package import Package  # noqa: E402
 from .reader import ReadResult, read  # noqa: E402
 from .report import render_html  # noqa: E402
 from .rules import check_package  # noqa: E402
+from .sources import EncryptionInfo  # noqa: E402
 
 __all__ = [
     "RULES",
     "SCHEMA_VERSION",
     "Context",
+    "EncryptionInfo",
     "Limits",
     "ReadResult",
     "read",

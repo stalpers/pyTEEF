@@ -13,13 +13,24 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from joserfc.errors import JoseError
+from joserfc.jwk import RSAKey
+
 from .context import Limits
 from .findings import Finding
+from .jose import JWE_ALG, JWE_CTY, JWE_ENC, decrypt_package, jwe_header, looks_like_jwe
 from .rules import RESERVED_NAMES
 
 MANIFEST = "manifest.json"
 ZIP_MAGIC = b"PK\x03\x04"
 CHUNK = 64 * 1024
+
+
+@dataclass(frozen=True)
+class EncryptionInfo:
+    """What a package was encrypted for."""
+
+    kid: str | None
 
 
 @dataclass
@@ -29,6 +40,7 @@ class RawPackage:
     manifest_bytes: bytes | None = None
     files: dict[str, bytes] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
+    encryption: EncryptionInfo | None = None
 
     def error(self, rule_id: str, message: str) -> None:
         self.findings.append(Finding(rule_id, "error", message, None))
@@ -175,17 +187,10 @@ def _read_zip(data: bytes, limits: Limits, raw: RawPackage) -> None:
         raw.error("TEEF-PKG-04", "no manifest.json at the root of the archive")
 
 
-def _open_zip(path: Path, limits: Limits) -> RawPackage:
+def _open_zip_bytes(data: bytes, limits: Limits) -> RawPackage:
     raw = RawPackage()
-    size = path.stat().st_size
-    if size > limits.max_archive_bytes:
-        raw.error(
-            "TEEF-ARC-07",
-            f"archive of {size} bytes exceeds the limit of {limits.max_archive_bytes}",
-        )
-        return raw
     try:
-        _read_zip(path.read_bytes(), limits, raw)
+        _read_zip(data, limits, raw)
     except (
         zipfile.BadZipFile,
         zipfile.LargeZipFile,
@@ -200,7 +205,71 @@ def _open_zip(path: Path, limits: Limits) -> RawPackage:
     return raw
 
 
-def open_source(path: Path, limits: Limits, base_dir: Path | None = None) -> RawPackage:
+def _too_large(size: int, limits: Limits) -> RawPackage | None:
+    if size <= limits.max_archive_bytes:
+        return None
+    raw = RawPackage()
+    raw.error(
+        "TEEF-ARC-07",
+        f"archive of {size} bytes exceeds the limit of {limits.max_archive_bytes}",
+    )
+    return raw
+
+
+def _open_zip(path: Path, limits: Limits) -> RawPackage:
+    refused = _too_large(path.stat().st_size, limits)
+    if refused is not None:
+        return refused
+    return _open_zip_bytes(path.read_bytes(), limits)
+
+
+def _header_problem(header: dict[str, object]) -> str | None:
+    """Name the first problem in the JWE protected header, or None when it is acceptable."""
+    for name, required in (("alg", JWE_ALG), ("enc", JWE_ENC), ("cty", JWE_CTY)):
+        if header.get(name) != required:
+            return f"JWE header {name!r} must be {required!r}"
+    kid = header.get("kid")
+    if not isinstance(kid, str) or not kid:
+        return "JWE header 'kid' is missing"
+    if "zip" in header:
+        return "JWE header 'zip' (compression) is not allowed"
+    if "crit" in header:
+        return "JWE header 'crit' is not allowed"
+    return None
+
+
+def _open_jwe(data: bytes, limits: Limits, key: RSAKey | None) -> RawPackage:
+    header = jwe_header(data) or {}
+    kid = header.get("kid")
+    info = EncryptionInfo(kid if isinstance(kid, str) else None)
+
+    def fail(rule_id: str, message: str) -> RawPackage:
+        raw = RawPackage(encryption=info)
+        raw.error(rule_id, message)
+        return raw
+
+    problem = _header_problem(header)
+    if problem is not None:
+        return fail("TEEF-SIG-03", problem)
+    if key is None:
+        return fail("TEEF-SIG-04", f"encrypted for kid {info.kid}; no decryption key given")
+    try:
+        plaintext = decrypt_package(data, key)
+    except (JoseError, ValueError) as error:
+        return fail("TEEF-SIG-04", f"cannot decrypt with key {key.kid}: {type(error).__name__}")
+    raw = _open_zip_bytes(plaintext, limits) if plaintext.startswith(ZIP_MAGIC) else RawPackage()
+    if not plaintext.startswith(ZIP_MAGIC):
+        raw.error("TEEF-PKG-04", "the decrypted content is not a ZIP archive")
+    raw.encryption = info
+    return raw
+
+
+def open_source(
+    path: Path,
+    limits: Limits,
+    base_dir: Path | None = None,
+    decryption_key: RSAKey | None = None,
+) -> RawPackage:
     """Read a folder, ZIP archive, or bare manifest. Raises FileNotFoundError if missing.
 
     With ``base_dir``, ``path`` must be a bare manifest, and the package files are read
@@ -219,6 +288,13 @@ def open_source(path: Path, limits: Limits, base_dir: Path | None = None) -> Raw
         if base_dir is not None:
             raise ValueError("base_dir applies only to a manifest file, not to a ZIP archive")
         return _open_zip(path, limits)
+    # Over max_archive_bytes: fall through, the bare-manifest path reports ARC-07.
+    if path.stat().st_size <= limits.max_archive_bytes:
+        data = path.read_bytes()
+        if looks_like_jwe(data):
+            if base_dir is not None:
+                raise ValueError("base_dir applies only to a manifest file, not to a JWE package")
+            return _open_jwe(data, limits, decryption_key)
     if base_dir is None:
         return _open_bare_manifest(path, limits)
 
