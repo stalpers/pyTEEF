@@ -13,3 +13,4 @@ dist/
 # Local settings and secrets
 .env
 .claude/settings.local.json
+var
