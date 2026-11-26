@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -50,6 +50,16 @@ def _sort_key(finding: Finding) -> tuple[int, str, str]:
     return (0 if finding.severity == "error" else 1, finding.rule_id, finding.location or "")
 
 
+def _hint_folder(finding: Finding, source: Path) -> Finding:
+    """Point a reader of a bare manifest at the folder when its declared files sit there."""
+    if finding.rule_id != "TEEF-EV-11" or "is missing" not in finding.message:
+        return finding
+    if not (source.parent / "evidence").is_dir():
+        return finding
+    hint = f"; to check the package folder, pass the folder {source.parent} instead"
+    return replace(finding, message=finding.message + hint)
+
+
 def read(path: str | os.PathLike[str], context: Context | None = None) -> ReadResult:
     """Open and verify a package given as a folder, a ZIP archive, or a bare manifest.
 
@@ -81,6 +91,9 @@ def read(path: str | os.PathLike[str], context: Context | None = None) -> ReadRe
                             "/",
                         )
                     )
+
+    if source.is_file() and raw.manifest_bytes is not None and not raw.files:
+        findings = [_hint_folder(f, source) for f in findings]
 
     return ReadResult(
         source=source,

@@ -68,3 +68,11 @@ def test_missing_path(tmp_path: Path) -> None:
 def test_public_exports() -> None:
     for name in ("read", "ReadResult", "Context", "Limits", "rule_title", "RULES"):
         assert name in teef.__all__
+
+
+def test_manifest_inside_folder_hints_at_folder(tmp_path: Path) -> None:
+    folder = example_package().write_dir(tmp_path / "p")
+    result = read(folder / "manifest.json")
+    missing = [f for f in result.errors if f.rule_id == "TEEF-EV-11"]
+    assert missing
+    assert all("pass the folder" in f.message for f in missing)
