@@ -1,0 +1,15 @@
+# Internal design and plan notes, kept local
+design/
+.superpowers/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+
+# Local settings and secrets
+.env
+.claude/settings.local.json
