@@ -4,15 +4,22 @@ Package bytes are read into memory and never written to disk. Archive rules are 
 before any entry data is read, and limits are enforced throughout (TEEF-ARC-07).
 """
 
+import io
 import os
+import re
+import stat
+import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .context import Limits
 from .findings import Finding
+from .rules import RESERVED_NAMES
 
 MANIFEST = "manifest.json"
 ZIP_MAGIC = b"PK\x03\x04"
+CHUNK = 64 * 1024
 
 
 @dataclass
@@ -81,8 +88,115 @@ def _open_bare_manifest(path: Path, limits: Limits) -> RawPackage:
     return raw
 
 
+def _segments(name: str) -> list[str]:
+    return re.split(r"[\\/]", name)
+
+
+def _entry_problem(name: str, info: zipfile.ZipInfo) -> tuple[str, str] | None:
+    """Return (rule ID, message) when an entry must be rejected by its name or type alone."""
+    if name.startswith(("/", "\\")) or re.match(r"[A-Za-z]:", name):
+        return "TEEF-ARC-02", f"entry {name!r} uses an absolute path"
+    if ".." in _segments(name):
+        return "TEEF-ARC-02", f"entry {name!r} uses path traversal"
+    if any(segment.split(".")[0].upper() in RESERVED_NAMES for segment in _segments(name)):
+        return "TEEF-ARC-03", f"entry {name!r} uses a reserved device name"
+    if stat.S_ISLNK(info.external_attr >> 16):
+        return "TEEF-ARC-04", f"entry {name!r} is a symbolic link"
+    return None
+
+
+def _read_zip(data: bytes, limits: Limits, raw: RawPackage) -> None:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        infos = archive.infolist()
+        if len(infos) > limits.max_entries:
+            raw.error(
+                "TEEF-ARC-07", f"{len(infos)} entries exceed the limit of {limits.max_entries}"
+            )
+            return
+        declared = sum(info.file_size for info in infos)
+        if declared > limits.max_expanded_bytes:
+            raw.error(
+                "TEEF-ARC-07",
+                f"entries declare {declared} bytes, over the limit of {limits.max_expanded_bytes}",
+            )
+            return
+
+        names = [info.orig_filename for info in infos]
+        counts = Counter(names)
+        folded: dict[str, set[str]] = {}
+        for name in names:
+            folded.setdefault(name.casefold(), set()).add(name)
+
+        rejected: set[str] = set()
+        for name, info in zip(names, infos, strict=True):
+            problem = _entry_problem(name, info)
+            if problem is not None:
+                raw.error(*problem)
+                rejected.add(name)
+        for name, count in counts.items():
+            if count > 1 and name not in rejected:
+                raw.error("TEEF-ARC-05", f"entry {name!r} appears {count} times")
+                rejected.add(name)
+        for group in folded.values():
+            if len(group) > 1:
+                listed = ", ".join(repr(n) for n in sorted(group))
+                raw.error(
+                    "TEEF-ARC-06", f"entries {listed} collide when compared case-insensitively"
+                )
+                rejected |= group
+
+        total = 0
+        for name, info in zip(names, infos, strict=True):
+            if name in rejected:
+                continue
+            if info.is_dir():
+                if name != "evidence/":
+                    raw.error("TEEF-ARC-01", f"undeclared directory entry {name!r}")
+                continue
+            chunks = []
+            with archive.open(info) as entry:
+                while chunk := entry.read(CHUNK):
+                    total += len(chunk)
+                    if total > limits.max_expanded_bytes:
+                        raw.error(
+                            "TEEF-ARC-07",
+                            f"entries expand past the limit of {limits.max_expanded_bytes} bytes",
+                        )
+                        raw.manifest_bytes, raw.files = None, {}
+                        return
+                    chunks.append(chunk)
+            if name == MANIFEST:
+                raw.manifest_bytes = b"".join(chunks)
+            else:
+                raw.files[name] = b"".join(chunks)
+
+    if MANIFEST not in counts:
+        raw.error("TEEF-PKG-04", "no manifest.json at the root of the archive")
+
+
 def _open_zip(path: Path, limits: Limits) -> RawPackage:
-    raise NotImplementedError
+    raw = RawPackage()
+    size = path.stat().st_size
+    if size > limits.max_archive_bytes:
+        raw.error(
+            "TEEF-ARC-07",
+            f"archive of {size} bytes exceeds the limit of {limits.max_archive_bytes}",
+        )
+        return raw
+    try:
+        _read_zip(path.read_bytes(), limits, raw)
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        ValueError,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+    ) as error:
+        raw.manifest_bytes, raw.files = None, {}
+        raw.findings = [f for f in raw.findings if f.rule_id != "TEEF-PKG-04"]
+        raw.error("TEEF-PKG-04", f"not a readable ZIP archive: {error}")
+    return raw
 
 
 def open_source(path: Path, limits: Limits) -> RawPackage:
