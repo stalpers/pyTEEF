@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from typing import Any, cast
 
+from joserfc.errors import SecurityWarning
 from joserfc.jwk import KeySet, RSAKey
 from joserfc.util import urlsafe_b64decode
 
@@ -53,9 +55,12 @@ def _import(
     password: bytes | None = None,
 ) -> RSAKey:
     try:
-        return RSAKey.import_key(
-            data, parameters={"kid": kid} if kid is not None else None, password=password
-        )
+        # Too-small keys are rejected by _check right after, so the warning is only noise.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SecurityWarning)
+            return RSAKey.import_key(
+                data, parameters={"kid": kid} if kid is not None else None, password=password
+            )
     except TypeError:
         raise _fail(path, "is encrypted but no password was given.") from None
     except Exception as exc:
