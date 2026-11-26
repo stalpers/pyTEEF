@@ -134,6 +134,18 @@ def count_class(findings: Sequence[Finding]) -> str:
     return "warning" if findings else ""
 
 
+def count_label(findings: Sequence[Finding]) -> str:
+    """Return a count such as "2 errors, 1 warning" for a group of findings."""
+    errors = sum(f.severity == "error" for f in findings)
+    warnings = len(findings) - errors
+    parts = [
+        f"{n} {word}{'' if n == 1 else 's'}"
+        for n, word in ((errors, "error"), (warnings, "warning"))
+        if n
+    ]
+    return ", ".join(parts)
+
+
 @cache
 def _environment() -> Environment:
     return Environment(
@@ -197,6 +209,7 @@ def render_html(result: ReadResult, *, generated_at: datetime | None = None) -> 
         schema_version=SCHEMA_VERSION,
         rule_title=rule_title,
         count_class=count_class,
+        count_label=count_label,
         target=lambda finding: finding_target(finding, manifest),
         evanchor=evidence_anchor,
         answer=format_answer,

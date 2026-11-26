@@ -14,7 +14,7 @@
 {% endif %}
 {%- endmacro -%}
 {%- macro count(items) -%}
-{% if items %}<span class="count count-{{ count_class(items) }}" title="{{ items|length }} finding{{ '' if items|length == 1 else 's' }}">{{ items|length }}</span>{% endif %}
+{% if items %}<span class="count count-{{ count_class(items) }}">{{ count_label(items) }}</span>{% endif %}
 {%- endmacro -%}
 {%- macro org(o) -%}
 {% if o %}<span class="value">{{ o.name }}</span>{% if o.identifier %} <span class="muted value">({{ o.identifier }})</span>{% endif %}{% endif %}

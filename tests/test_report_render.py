@@ -173,3 +173,17 @@ def test_all_conformance_cases_render(case: Path) -> None:
     html = render_html(result, generated_at=GENERATED)
     assert html.startswith("<!doctype html>")
     anchors_resolve(html)
+
+
+def test_css_requirements(spec_dir: Path) -> None:
+    html = example_html(spec_dir)
+    for needle in (
+        "@media print",
+        "@page",
+        "size: A4",
+        "break-inside: avoid",
+        "overflow-wrap: anywhere",
+        "position: sticky",
+        "min-width: 900px",
+    ):
+        assert needle in html, needle
