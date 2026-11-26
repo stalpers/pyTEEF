@@ -21,6 +21,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+teef = "teef.cli:main"
+
 [project.urls]
 Specification = "https://github.com/stalpers/TEEF"
 

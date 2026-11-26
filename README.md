@@ -1,8 +1,8 @@
 # teef
 
-A Python package for building [TEEF](https://github.com/stalpers/TEEF) (TPRM Evidence Exchange Format) packages: questionnaire responses and evidence that a supplier sends to the organisations assessing it.
+A Python package for building, verifying and reading [TEEF](https://github.com/stalpers/TEEF) (TPRM Evidence Exchange Format) packages: questionnaire responses and evidence that a supplier sends to the organisations assessing it.
 
-**Status:** early development, tracking TEEF draft 0.1.0. This release builds and writes packages. Reading and validating received packages comes next.
+**Status:** early development, tracking TEEF draft 0.1.0. Suppliers can build packages, and recipients can verify and read them. teef passes every case of the TEEF 0.1.0 conformance suite.
 
 ## Install
 
@@ -101,7 +101,76 @@ Mistakes in a single object, such as an `answered` response without an answer or
 
 `write_dir` and `write_zip` raise `PackageValidationError` with the findings when any rule is broken, and write nothing. `teef.check_package(manifest_dict, files)` runs the same checks on any manifest.
 
-Not covered yet: reading received packages, archive safety checks on untrusted ZIPs, reviewer warnings, signing, timestamps, and encryption.
+## Verify a package
+
+`teef verify` checks a package you received, given as a folder, a ZIP archive, or a bare `manifest.json`, and lists what a reviewer must look at:
+
+```text
+$ uv run teef verify supplier-package.zip
+VALID  supplier-package.zip
+0 errors, 5 warnings
+
+Warnings
+  TEEF-AR-08    Surface reported exceptions
+                SOC 2 Type 2 report, Example Cloud Backup (soc2-type2) reports 1 exception
+                at /evidence/5/assuranceReport/exceptions
+  TEEF-AR-09    Surface carved-out subservice organisations
+                Example Hosting SA is carved out of SOC 2 Type 2 report, Example Cloud Backup (soc2-type2)
+                at /evidence/5/assuranceReport/subserviceOrganizations/0
+  ...
+```
+
+Errors mean the package must be rejected. Warnings are findings the reviewer must or should look at, and do not make a package invalid. The exit code is `0` for a valid package, `1` for an invalid one, and `2` for a usage error.
+
+| Option | Use |
+|---|---|
+| `--previous MANIFEST` | A manifest you received before, for package ID reuse and `supersedes` checks. Repeatable. |
+| `--intake-date YYYY-MM-DD` | The date you take the package in, for expiry. Defaults to the package's generation date. |
+| `--known-questionnaire URI VERSION` | A questionnaire you know. Repeatable. When given, other questionnaires are reported. |
+| `--max-archive-bytes`, `--max-entries`, `--max-expanded-bytes` | Archive limits. Defaults: 100 MiB, 1000 entries, 200 MiB. |
+| `--json` | Print `{"source", "result", "packageId", "errors", "warnings"}`, each finding with `ruleId`, `title`, `message` and `location`. |
+
+ZIP archives are read in memory and never extracted. Entry names, links, duplicates and limits are checked before any entry is read.
+
+## Read a package in Python
+
+```python
+from datetime import date
+
+import teef
+
+result = teef.read(
+    "incoming/package.zip",
+    teef.Context(intake_date=date(2027, 1, 15)),
+)
+if result.valid:
+    for response in result.manifest.questionnaires[0].responses:
+        print(response.question_id, response.status, response.answer)
+for finding in result.warnings:
+    print(finding.rule_id, teef.rule_title(finding.rule_id), finding.message)
+```
+
+`teef.read` never raises because of package content. A broken package is a result with errors, and `result.manifest` is `None` when the manifest does not pass the schema check. `result.files` holds the bytes of the declared files.
+
+Besides every check above, reading adds:
+
+- archive safety (TEEF-ARC-02 to 07)
+- manifest encoding and duplicate members (TEEF-PKG-02, 03)
+- package ID reuse and `supersedes` checks against previous packages (TEEF-ID-02, TEEF-REF-08)
+- these reviewer warnings:
+
+| Rule | Warning |
+|---|---|
+| TEEF-AR-07 to 10 | Opinion other than unmodified, reported exceptions, carved-out subservice organisations, complementary user entity controls |
+| TEEF-CERT-07, 09, 10 | Certificate without a number, without an accreditation body, or last audited more than 12 months ago |
+| TEEF-SCOPE-06, 08, 09 | Subject organisation or countries the evidence does not cover, or cannot be compared without identifiers |
+| TEEF-DATE-02, 05 | Gap or overlap between a report and its bridge letter; evidence expired at generation or intake |
+| TEEF-EV-10 | Evidence without a stated scope |
+| TEEF-ANS-12 | A questionnaire or version you did not list as known |
+| TEEF-URI-06 | An external link that appears to carry credentials |
+| TEEF-SIG-12 | A signature or timestamp file that teef does not verify |
+
+Not covered yet: verifying signatures and timestamps, decryption, checks against questionnaire definitions (TEEF-ANS-11, 14), and an HTML report.
 
 ## Development
 
