@@ -4,10 +4,14 @@ import base64
 import binascii
 import json
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from joserfc import jwe, jws
-from joserfc.jwk import RSAKey
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet, RSAKey
+
+from .findings import Finding
 
 JWS_HEADER_ALG = "PS256"
 JWE_ALG = "RSA-OAEP-256"
@@ -71,3 +75,90 @@ def decrypt_package(data: bytes, key: RSAKey) -> bytes:
     if plaintext is None:
         raise ValueError("the JWE has no plaintext")
     return plaintext
+
+
+@dataclass(frozen=True)
+class SignatureInfo:
+    """What a package's ``manifest.jws`` says, and whether teef verified it."""
+
+    kid: str | None
+    """The signing key ID from the protected header, when it could be read."""
+    status: Literal["verified", "invalid", "not verified"]
+    """``not verified`` means the recipient gave no trusted keys."""
+
+
+def _b64_json(segment: bytes) -> Any:
+    try:
+        return json.loads(base64.urlsafe_b64decode(segment + b"=" * (-len(segment) % 4)))
+    except (binascii.Error, ValueError):
+        return None
+
+
+def jws_header(value: bytes) -> dict[str, Any] | None:
+    """Return the unverified protected header of a compact JWS, or None if it is not one."""
+    if not value.isascii():
+        return None
+    segments = value.split(b".")
+    if len(segments) != 3 or not all(_SEGMENT.match(s) for s in segments):
+        return None
+    header = _b64_json(segments[0])
+    return header if isinstance(header, dict) else None
+
+
+def _header_kid(header: dict[str, Any] | None) -> str | None:
+    kid = header.get("kid") if header is not None else None
+    return kid if isinstance(kid, str) and kid else None
+
+
+def signature_kid(value: bytes) -> str | None:
+    """The ``kid`` from a compact JWS protected header, or None when it cannot be read."""
+    return _header_kid(jws_header(value))
+
+
+def _invalid(kid: str | None, rule_id: str, message: str) -> tuple[SignatureInfo, list[Finding]]:
+    return SignatureInfo(kid, "invalid"), [Finding(rule_id, "error", message, None)]
+
+
+def check_signature(
+    jws_bytes: bytes, manifest_bytes: bytes, trusted: KeySet
+) -> tuple[SignatureInfo, list[Finding]]:
+    """Verify ``manifest.jws`` over the exact manifest bytes against the trusted keys.
+
+    Checks run in order and the first failure decides: the detached form (TEEF-SIG-06),
+    the header values (TEEF-SIG-07), the key lookup by ``kid`` (TEEF-SIG-08), then the
+    signature itself, checked by joserfc (TEEF-SIG-12).
+    """
+    header = jws_header(jws_bytes)
+    kid = _header_kid(header)
+    if header is None:
+        return _invalid(None, "TEEF-SIG-06", "manifest.jws is not a compact JWS")
+    if jws_bytes.split(b".")[1]:
+        return _invalid(kid, "TEEF-SIG-06", "manifest.jws carries its payload; it must be detached")
+    if "b64" in header:
+        return _invalid(
+            kid, "TEEF-SIG-06", "manifest.jws must use standard Base64url payload encoding (b64)"
+        )
+    alg = header.get("alg")
+    if alg != JWS_HEADER_ALG:
+        return _invalid(
+            kid, "TEEF-SIG-07", f"manifest.jws uses alg {alg!r}; it must be {JWS_HEADER_ALG}"
+        )
+    if kid is None:
+        return _invalid(None, "TEEF-SIG-07", "manifest.jws has no kid in its protected header")
+    matches = [key for key in trusted.keys if key.kid == kid]
+    if not matches:
+        return _invalid(
+            kid, "TEEF-SIG-08", f"signing key {kid} is not among the trusted publisher keys"
+        )
+    key = matches[0]
+    if key.get("use") == "enc":
+        return _invalid(
+            kid, "TEEF-SIG-08", f"trusted key {kid} is an encryption key, not a signing key"
+        )
+    try:
+        jws.deserialize_compact(jws_bytes, key, algorithms=[JWS_HEADER_ALG], payload=manifest_bytes)
+    except (JoseError, ValueError):
+        return _invalid(
+            kid, "TEEF-SIG-12", f"the signature by key {kid} does not verify over manifest.json"
+        )
+    return SignatureInfo(kid, "verified"), []

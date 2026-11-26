@@ -9,6 +9,7 @@ from .catalog import RULES, rule_title  # noqa: E402
 from .context import Context, Limits  # noqa: E402
 from .errors import PackageValidationError  # noqa: E402
 from .findings import Finding, Severity  # noqa: E402
+from .jose import SignatureInfo  # noqa: E402
 from .models import (  # noqa: E402
     AssuranceReport,
     Certification,
@@ -47,6 +48,7 @@ __all__ = [
     "EncryptionInfo",
     "Limits",
     "ReadResult",
+    "SignatureInfo",
     "read",
     "render_html",
     "rule_title",

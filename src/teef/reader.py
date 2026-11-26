@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from .context import Context
 from .findings import Finding
+from .jose import SignatureInfo, check_signature, signature_kid
 from .models import Manifest
 from .parsing import parse_manifest
 from .recipient import run_recipient_checks
@@ -33,6 +34,8 @@ class ReadResult:
     """Declared files that were read, keyed by declared path."""
     encryption: EncryptionInfo | None = None
     """What the package was encrypted for, when it was a JWE."""
+    signature: SignatureInfo | None = None
+    """The manifest signature and its verification status, when manifest.jws is present."""
 
     @property
     def errors(self) -> tuple[Finding, ...]:
@@ -65,6 +68,25 @@ def _hint_folder(finding: Finding, source: Path) -> Finding:
     return replace(finding, message=finding.message + hint)
 
 
+def _check_signature(
+    files: Mapping[str, bytes], manifest_bytes: bytes, context: Context
+) -> tuple[SignatureInfo | None, list[Finding]]:
+    """Verify manifest.jws (TEEF-SIG-06 to 08, 12) and require one when asked (TEEF-SIG-13).
+
+    Without trusted keys the signature is only reported as not verified; the TEEF-SIG-12
+    warning for that case comes from the recipient checks.
+    """
+    value = files.get("manifest.jws")
+    if value is None:
+        if context.require_signature:
+            message = "a signature is required but the package has none"
+            return None, [Finding("TEEF-SIG-13", "error", message, None)]
+        return None, []
+    if context.trusted_keys is None:
+        return SignatureInfo(signature_kid(value), "not verified"), []
+    return check_signature(value, manifest_bytes, context.trusted_keys)
+
+
 def read(
     path: str | os.PathLike[str],
     context: Context | None = None,
@@ -86,8 +108,11 @@ def read(
     raw = open_source(source, context.limits, folder, context.decryption_key)
     findings = list(raw.findings)
     manifest_model: Manifest | None = None
+    signature: SignatureInfo | None = None
 
     if raw.manifest_bytes is not None:
+        signature, signature_findings = _check_signature(raw.files, raw.manifest_bytes, context)
+        findings += signature_findings
         manifest, parse_findings = parse_manifest(raw.manifest_bytes)
         findings += parse_findings
         if manifest is not None:
@@ -117,4 +142,5 @@ def read(
         manifest_bytes=raw.manifest_bytes,
         files=MappingProxyType(dict(raw.files)),
         encryption=raw.encryption,
+        signature=signature,
     )

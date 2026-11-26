@@ -192,10 +192,13 @@ def check_missing_scope(
 def check_unverified_proofs(
     manifest: dict[str, Any], files: Mapping[str, bytes], context: Context
 ) -> list[Finding]:
-    """TEEF-SIG-12: a signature or timestamp that teef cannot verify."""
+    """TEEF-SIG-12: a timestamp, or a signature without trusted keys, that teef cannot verify."""
+    unverified = SIGNATURE_FILES & set(files)
+    if context.trusted_keys is not None:
+        unverified -= {"manifest.jws"}
     return [
         _warning("TEEF-SIG-12", f"{name} is present but teef does not verify it", None)
-        for name in sorted(SIGNATURE_FILES & set(files))
+        for name in sorted(unverified)
     ]
 
 
