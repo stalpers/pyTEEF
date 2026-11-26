@@ -11,6 +11,7 @@ import json
 import re
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal, Self, TypeVar
+from uuid import uuid4
 
 from pydantic import (
     AfterValidator,
@@ -19,6 +20,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
     StrictStr,
     StringConstraints,
     model_validator,
@@ -196,3 +200,184 @@ class ExternalContent(TeefModel):
 
 
 EvidenceContent = Annotated[InlineContent | FileContent | ExternalContent, Field(discriminator="mode")]
+
+
+# --- questionnaires ---------------------------------------------------------------
+
+Answer = (
+    StrictBool
+    | StrictInt
+    | Annotated[StrictFloat, Field(allow_inf_nan=False)]
+    | Text
+    | NonEmptyUniqueList[Text]
+)
+"""A string, boolean, number, or list of distinct string choice codes."""
+
+ResponseStatus = Literal["answered", "reference", "unknown", "notApplicable", "withheld"]
+
+
+class Response(TeefModel):
+    question_id: Text
+    question_text: Text | None = None
+    status: ResponseStatus
+    answer: Answer | None = None
+    note: Text | None = None
+    evidence_refs: NonEmptyUniqueList[EvidenceRef] | None = None
+    mappings: NonEmptyUniqueList[Mapping] | None = None
+
+    @model_validator(mode="after")
+    def _status_matches_fields(self) -> Self:
+        if self.status == "answered":
+            if self.answer is None:
+                raise ValueError("TEEF-ANS-03: an answered response must carry an answer")
+        elif self.status == "reference":
+            if self.evidence_refs is None:
+                raise ValueError("TEEF-ANS-04: a reference response must carry evidenceRefs")
+            if self.answer is not None:
+                raise ValueError("TEEF-ANS-05: a reference response must not carry an answer")
+        elif self.answer is not None or self.evidence_refs is not None:
+            raise ValueError(
+                f"TEEF-ANS-06: a {self.status} response must not carry an answer or evidenceRefs"
+            )
+        return self
+
+
+class Questionnaire(TeefModel):
+    id: Uri
+    version: Text
+    responses: list[Response] = Field(min_length=1)
+
+
+# --- assurance reports and certificates -------------------------------------------
+
+
+class ReportException(TeefModel):
+    reference: Text | None = None
+    description: Text
+    management_response: Text | None = None
+
+
+class SubserviceOrganization(TeefModel):
+    organization: Organization
+    method: Literal["carve-out", "inclusive"]
+    services: Text | None = None
+
+
+class AssuranceReport(TeefModel):
+    standard: Text
+    report_type: Literal["type-1", "type-2"] | None = None
+    criteria: NonEmptyUniqueList[Text] | None = None
+    organizations: NonEmptyUniqueList[Organization] | None = None
+    countries: NonEmptyUniqueList[CountryCode] | None = None
+    opinion: Literal["unmodified", "qualified", "adverse", "disclaimer"] | None = None
+    exceptions: list[ReportException] | None = None
+    subservice_organizations: list[SubserviceOrganization] | None = None
+    user_entity_controls: UniqueList[Text] | None = None
+
+
+class StatementOfApplicability(TeefModel):
+    version: Text | None = None
+    date: Date | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if self.version is None and self.date is None:
+            raise ValueError("TEEF-CERT-04: a statement of applicability needs a version or date")
+        return self
+
+
+class LastAudit(TeefModel):
+    date: Date
+    type: Literal["initial", "surveillance", "recertification", "annual-assessment"]
+
+
+class Certification(TeefModel):
+    standard: Text
+    certificate_number: Text | None = None
+    scope: Text
+    organizations: NonEmptyUniqueList[Organization] | None = None
+    countries: NonEmptyUniqueList[CountryCode] | None = None
+    accreditation_body: Organization | None = None
+    sites: NonEmptyUniqueList[Text] | None = None
+    statement_of_applicability: StatementOfApplicability | None = None
+    last_audit: LastAudit | None = None
+    verification_uri: HttpsUri | None = None
+
+
+# --- evidence ---------------------------------------------------------------------
+
+EvidenceKind = Literal[
+    "certificate",
+    "assurance-report",
+    "bridge-letter",
+    "penetration-test",
+    "continuity-test",
+    "architecture-diagram",
+    "policy",
+    "insurance-certificate",
+    "agreement",
+    "subprocessor-list",
+    "other",
+]
+
+
+class Evidence(TeefModel):
+    id: EvidenceId
+    kind: EvidenceKind
+    title: Text
+    issuer: Organization | None = None
+    scope: Text | None = None
+    issued_on: Date | None = None
+    valid_from: Date | None = None
+    valid_until: Date | None = None
+    coverage_period: CoveragePeriod | None = None
+    collected_at: Timestamp | None = None
+    related_evidence: NonEmptyUniqueList[RelatedEvidenceRef] | None = None
+    assurance_report: AssuranceReport | None = None
+    certification: Certification | None = None
+    content: EvidenceContent
+
+    @model_validator(mode="after")
+    def _kind_specific_fields(self) -> Self:
+        if self.assurance_report is not None and self.kind != "assurance-report":
+            raise ValueError("TEEF-AR-01: only an assurance-report may carry assuranceReport")
+        if self.kind == "certificate":
+            if self.certification is None:
+                raise ValueError("TEEF-CERT-01: a certificate must carry certification")
+            if self.scope is not None:
+                raise ValueError(
+                    "TEEF-CERT-03: a certificate's scope belongs in certification.scope"
+                )
+        elif self.certification is not None:
+            raise ValueError("TEEF-CERT-02: only a certificate may carry certification")
+        return self
+
+
+# --- manifest ---------------------------------------------------------------------
+
+
+def _new_package_id() -> str:
+    return str(uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(microsecond=0)
+
+
+class Manifest(TeefModel):
+    schema_version: Literal["0.1.0"] = "0.1.0"
+    package_id: PackageId = Field(default_factory=_new_package_id)
+    supersedes: PackageId | None = None
+    generated_at: Timestamp = Field(default_factory=_now)
+    publisher: Organization
+    subject: Subject
+    questionnaires: list[Questionnaire] | None = Field(default=None, min_length=1)
+    evidence: list[Evidence] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _has_content(self) -> Self:
+        if self.questionnaires is None and self.evidence is None:
+            raise ValueError(
+                "TEEF-PKG-07: a package must contain questionnaire responses, evidence, or both"
+            )
+        return self
