@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from teef.errors import PackageValidationError
 from teef.models import (
@@ -237,3 +238,12 @@ def test_duplicate_file_path_rejected_early() -> None:
 def test_zip_has_manifest_first(tmp_path: Path) -> None:
     data = example_package().write_zip(tmp_path / "p.zip").read_bytes()
     assert zipfile.ZipFile(io.BytesIO(data)).namelist()[0] == "manifest.json"
+
+
+def test_check_reports_object_left_invalid_by_failed_assignment(tmp_path: Path) -> None:
+    pkg = example_package()
+    with pytest.raises(ValidationError):
+        pkg.evidence[0].kind = "certificate"  # pydantic keeps the value despite the error
+    assert "TEEF-SCHEMA-01" in {f.rule_id for f in pkg.check()}
+    with pytest.raises(PackageValidationError):
+        pkg.write_zip(tmp_path / "package.zip")

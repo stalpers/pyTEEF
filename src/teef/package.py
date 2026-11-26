@@ -28,6 +28,7 @@ from .models import (
     Subject,
     Timestamp,
 )
+from .rules import SUPPORTED_SCHEMA_VERSION as SCHEMA_VERSION
 from .rules import check_package
 from .serialize import manifest_bytes, zip_bytes
 
@@ -161,9 +162,28 @@ class Package:
             evidence=self.evidence or None,
         )
 
+    def manifest_dict(self) -> dict[str, Any]:
+        """Return the manifest JSON as it will be written, without validating it.
+
+        Pydantic keeps an assigned value even when the assignment fails validation, so a
+        part can be invalid. The JSON is assembled part by part so that :meth:`check`
+        reports such a part as a finding instead of raising.
+        """
+        data: dict[str, Any] = {"schemaVersion": SCHEMA_VERSION, "packageId": self.package_id}
+        if self.supersedes is not None:
+            data["supersedes"] = self.supersedes
+        data["generatedAt"] = _TIMESTAMP.dump_python(self.generated_at, mode="json")
+        data["publisher"] = self.publisher.to_json_dict()
+        data["subject"] = self.subject.to_json_dict()
+        if self.questionnaires:
+            data["questionnaires"] = [q.to_json_dict() for q in self.questionnaires]
+        if self.evidence:
+            data["evidence"] = [e.to_json_dict() for e in self.evidence]
+        return data
+
     def manifest_bytes(self) -> bytes:
         """Return the exact bytes written as manifest.json."""
-        return manifest_bytes(self.manifest().to_json_dict())
+        return manifest_bytes(self.manifest_dict())
 
     def check(self) -> list[Finding]:
         """Check the manifest as it would be written, and the attached files."""
