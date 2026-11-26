@@ -1,0 +1,91 @@
+"""Read and verify a received TEEF package."""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+
+from pydantic import ValidationError
+
+from .context import Context
+from .findings import Finding
+from .models import Manifest
+from .parsing import parse_manifest
+from .recipient import run_recipient_checks
+from .rules import check_package
+from .sources import open_source
+
+SCHEMA_RULES = frozenset({"TEEF-SCHEMA-01", "TEEF-SCHEMA-02"})
+
+
+@dataclass(frozen=True)
+class ReadResult:
+    """The outcome of reading a package: findings, and the content where it could be read."""
+
+    source: Path
+    findings: tuple[Finding, ...]
+    manifest: Manifest | None
+    """The loaded manifest, when it parsed and passed the schema check."""
+    manifest_bytes: bytes | None
+    """The exact manifest bytes as received."""
+    files: Mapping[str, bytes]
+    """Declared files that were read, keyed by declared path."""
+
+    @property
+    def errors(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.severity == "error")
+
+    @property
+    def warnings(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.severity == "warning")
+
+    @property
+    def valid(self) -> bool:
+        """True when no rule reported an error. Warnings do not make a package invalid."""
+        return not self.errors
+
+
+def _sort_key(finding: Finding) -> tuple[int, str, str]:
+    return (0 if finding.severity == "error" else 1, finding.rule_id, finding.location or "")
+
+
+def read(path: str | os.PathLike[str], context: Context | None = None) -> ReadResult:
+    """Open and verify a package given as a folder, a ZIP archive, or a bare manifest.
+
+    Package content never makes this raise: problems are reported as findings. Raises
+    FileNotFoundError when ``path`` does not exist, and OSError when it cannot be read.
+    """
+    context = context or Context()
+    source = Path(path)
+    raw = open_source(source, context.limits)
+    findings = list(raw.findings)
+    manifest_model: Manifest | None = None
+
+    if raw.manifest_bytes is not None:
+        manifest, parse_findings = parse_manifest(raw.manifest_bytes)
+        findings += parse_findings
+        if manifest is not None:
+            content = check_package(manifest, raw.files)
+            findings += content
+            if not any(f.rule_id in SCHEMA_RULES for f in content):
+                findings += run_recipient_checks(manifest, raw.files, context)
+                try:
+                    manifest_model = Manifest.model_validate(manifest)
+                except ValidationError as error:
+                    findings.append(
+                        Finding(
+                            "TEEF-SCHEMA-01",
+                            "error",
+                            f"teef could not load a schema-valid manifest: {error}",
+                            "/",
+                        )
+                    )
+
+    return ReadResult(
+        source=source,
+        findings=tuple(sorted(findings, key=_sort_key)),
+        manifest=manifest_model,
+        manifest_bytes=raw.manifest_bytes,
+        files=MappingProxyType(dict(raw.files)),
+    )
