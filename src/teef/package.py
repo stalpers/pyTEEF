@@ -12,10 +12,13 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from joserfc.jwk import RSAKey
 from pydantic import ConfigDict, TypeAdapter
 
 from .errors import PackageValidationError
 from .findings import Finding
+from .jose import encrypt_package, sign_manifest
+from .keys import thumbprint
 from .models import (
     FILE_PATH_PATTERN,
     Evidence,
@@ -204,23 +207,56 @@ class Package:
             raise PackageValidationError(findings)
         return self.manifest_bytes()
 
-    def write_dir(self, path: str | os.PathLike[str]) -> Path:
-        """Check the package and write it into a new or empty folder."""
+    def write_dir(self, path: str | os.PathLike[str], *, sign_with: RSAKey | None = None) -> Path:
+        """Check the package and write it into a new or empty folder.
+
+        With ``sign_with`` (the publisher's private key) a detached ``manifest.jws`` is
+        written too.
+        """
         data = self._checked_manifest_bytes()
+        files = self._with_signature(data, sign_with)
         target = Path(path)
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
             raise FileExistsError(f"{target} exists and is not an empty folder")
         target.mkdir(parents=True, exist_ok=True)
         (target / "manifest.json").write_bytes(data)
-        for name, content in self.files.items():
+        for name, content in files.items():
             file = target / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(content)
         return target
 
-    def write_zip(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> Path:
-        """Check the package and write it as a single ZIP file (TEEF-PKG-04)."""
-        archive = zip_bytes(self._checked_manifest_bytes(), self.files)
+    def _with_signature(self, manifest: bytes, sign_with: RSAKey | None) -> dict[str, bytes]:
+        files = dict(self.files)
+        if sign_with is not None:
+            files["manifest.jws"] = sign_manifest(manifest, sign_with)
+        return files
+
+    def write_zip(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        overwrite: bool = False,
+        sign_with: RSAKey | None = None,
+        encrypt_for: RSAKey | None = None,
+    ) -> Path:
+        """Check the package and write it as a single ZIP file (TEEF-PKG-04).
+
+        ``sign_with`` (the publisher's private key) adds a detached ``manifest.jws``.
+        ``encrypt_for`` (the recipient's key) writes a compact JWE holding the ZIP instead.
+        """
+        data = self._checked_manifest_bytes()
+        if (
+            sign_with is not None
+            and encrypt_for is not None
+            and thumbprint(sign_with) == thumbprint(encrypt_for)
+        ):
+            raise ValueError(
+                "TEEF-SIG-11: the signing key and the encryption key must be different keys"
+            )
+        archive = zip_bytes(data, self._with_signature(data, sign_with))
+        if encrypt_for is not None:
+            archive = encrypt_package(archive, encrypt_for)
         target = Path(path)
         if target.exists() and not overwrite:
             raise FileExistsError(f"{target} already exists")
