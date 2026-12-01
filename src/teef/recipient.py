@@ -196,10 +196,12 @@ def check_unverified_proofs(
     unverified = SIGNATURE_FILES & set(files)
     if context.trusted_keys is not None:
         unverified -= {"manifest.jws"}
-    return [
-        _warning("TEEF-SIG-12", f"{name} is present but teef does not verify it", None)
-        for name in sorted(unverified)
-    ]
+    messages = {
+        "manifest.jws": "manifest.jws was not verified: no trusted keys were given"
+        " (use --trusted-keys)",
+        "manifest.tst": "manifest.tst is present but teef does not verify timestamps",
+    }
+    return [_warning("TEEF-SIG-12", messages[name], None) for name in sorted(unverified)]
 
 
 # --- assurance reports and certificates ------------------------------------------

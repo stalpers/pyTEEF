@@ -133,7 +133,9 @@ def test_evidence_without_scope() -> None:
 def test_unverified_proof(name: str) -> None:
     result = findings(manifest(), files={name: b"x"})
     assert [(f.rule_id, f.severity) for f in result] == [("TEEF-SIG-12", "warning")]
-    assert "not verify" in result[0].message
+    assert "not verif" in result[0].message
+    if name == "manifest.jws":
+        assert "was not verified" in result[0].message
 
 
 def test_same_organization() -> None:

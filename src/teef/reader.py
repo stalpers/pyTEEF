@@ -83,7 +83,13 @@ def _check_signature(
             return None, [Finding("TEEF-SIG-13", "error", message, None)]
         return None, []
     if context.trusted_keys is None:
-        return SignatureInfo(signature_kid(value), "not verified"), []
+        info = SignatureInfo(signature_kid(value), "not verified")
+        if context.require_signature:
+            message = (
+                "a signature is required but it could not be verified: no trusted keys were given"
+            )
+            return info, [Finding("TEEF-SIG-13", "error", message, None)]
+        return info, []
     return check_signature(value, manifest_bytes, context.trusted_keys)
 
 
@@ -91,6 +97,8 @@ def signature_text(result: ReadResult) -> str:
     """Return the signature status as the text output and the report word it."""
     signature = result.signature
     if signature is None:
+        if result.encryption is not None and result.manifest_bytes is None:
+            return "unknown (package not decrypted)"
         return "none"
     if signature.status == "not verified":
         return "present, not verified"

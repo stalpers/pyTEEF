@@ -132,7 +132,7 @@ Errors mean the package must be rejected. Warnings are findings the reviewer mus
 | `--max-archive-bytes`, `--max-entries`, `--max-expanded-bytes` | Archive limits. Defaults: 100 MiB, 1000 entries, 200 MiB. |
 | `--json` | Print `{"source", "result", "packageId", "errors", "warnings"}`, each finding with `ruleId`, `title`, `message` and `location`. |
 | `--trusted-keys JWKS` | A JWK Set of the publisher keys you trust, used to verify `manifest.jws`. |
-| `--require-signature` | Report a package without a verified signature as an error. |
+| `--require-signature` | Report a package without a verified signature as an error. Needs `--trusted-keys`. |
 | `--decryption-key PEM` | Your private key, to read an encrypted package. |
 | `--decryption-key-id KID` | The key ID of `--decryption-key`. |
 | `--key-password-env NAME` | The environment variable holding the password of `--decryption-key`. |
@@ -176,7 +176,7 @@ Besides every check above, reading adds:
 | TEEF-EV-10 | Evidence without a stated scope |
 | TEEF-ANS-12 | A questionnaire or version you did not list as known |
 | TEEF-URI-06 | An external link that appears to carry credentials |
-| TEEF-SIG-12 | A signature or timestamp file that teef does not verify |
+| TEEF-SIG-12 | An invalid signature is an error. A signature or timestamp that teef did not verify (no trusted keys, or timestamps) is a warning |
 
 Not covered yet: timestamps (TEEF-SIG-09, 10), keys held in a KMS or HSM, and checks against questionnaire definitions (TEEF-ANS-11, 14).
 
@@ -234,10 +234,11 @@ uv run teef decrypt signed.jwe --key buyer.pem --kid buyer-2026 -o signed.zip
 ### Verify and read
 
 ```text
-uv run teef verify signed.jwe --decryption-key buyer.pem --decryption-key-id buyer-2026     --trusted-keys trusted.jwks --require-signature
+uv run teef verify signed.jwe --decryption-key buyer.pem --decryption-key-id buyer-2026 \
+    --trusted-keys trusted.jwks --require-signature
 ```
 
-Without `--trusted-keys` the signature is reported as not verified, with a TEEF-SIG-12 warning. `--require-signature` makes a missing or unverified signature an error (TEEF-SIG-13). The text output and the HTML report show the signature status and, for an encrypted package, the key it was encrypted for. In Python, pass `teef.Context(trusted_keys=..., decryption_key=...)` to `teef.read`, and read `result.signature` and `result.encryption`.
+Without `--trusted-keys` the signature is reported as not verified, with a TEEF-SIG-12 warning. `--require-signature` makes a missing or unverified signature an error (TEEF-SIG-13) and needs `--trusted-keys`; without trusted keys a signature cannot be verified, so `teef verify` refuses the combination. The text output and the HTML report show the signature status and, for an encrypted package, the key it was encrypted for. In Python, pass `teef.Context(trusted_keys=..., decryption_key=...)` to `teef.read`, and read `result.signature` and `result.encryption`.
 
 ## Review report
 

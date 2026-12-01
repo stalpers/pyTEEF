@@ -42,7 +42,13 @@ def encrypt_package(zip_bytes: bytes, key: RSAKey) -> bytes:
     return token.encode("ascii")
 
 
-_SEGMENT = re.compile(rb"^[A-Za-z0-9_-]*$")
+_SEGMENT = re.compile(rb"[A-Za-z0-9_-]*")
+_WHITESPACE = b" \t\r\n"
+
+
+def strip_jwe(data: bytes) -> bytes:
+    """Drop trailing ASCII whitespace from an outer JWE (a file may end with a newline)."""
+    return data.rstrip(_WHITESPACE)
 
 
 def jwe_header(data: bytes) -> dict[str, Any] | None:
@@ -50,7 +56,7 @@ def jwe_header(data: bytes) -> dict[str, Any] | None:
     if not data.isascii():
         return None
     segments = data.split(b".")
-    if len(segments) != 5 or not all(_SEGMENT.match(s) for s in segments):
+    if len(segments) != 5 or not all(_SEGMENT.fullmatch(s) for s in segments):
         return None
     head = segments[0]
     try:
@@ -66,6 +72,30 @@ def jwe_header(data: bytes) -> dict[str, Any] | None:
 def looks_like_jwe(data: bytes) -> bool:
     """True when ``data`` has the shape of a compact JWE (five segments, JSON header with enc)."""
     return jwe_header(data) is not None
+
+
+def jwe_header_problem(header: dict[str, Any]) -> str | None:
+    """Name the first problem in the JWE protected header, or None when it is acceptable."""
+    for name, required in (("alg", JWE_ALG), ("enc", JWE_ENC), ("cty", JWE_CTY)):
+        if header.get(name) != required:
+            return f"JWE header {name!r} must be {required!r}"
+    kid = header.get("kid")
+    if not isinstance(kid, str) or not kid:
+        return "JWE header 'kid' is missing"
+    if "zip" in header:
+        return "JWE header 'zip' (compression) is not allowed"
+    if "crit" in header:
+        return "JWE header 'crit' is not allowed"
+    return None
+
+
+def decrypt_failure(header: dict[str, Any], key: RSAKey, error: Exception) -> str:
+    """The text for a failed decryption, naming the key the JWE is for when it is another."""
+    message = f"cannot decrypt with key {key.kid}: {type(error).__name__}"
+    header_kid = header.get("kid")
+    if isinstance(header_kid, str) and header_kid != key.kid:
+        message += f"; the package is encrypted for kid {header_kid}"
+    return message
 
 
 def decrypt_package(data: bytes, key: RSAKey) -> bytes:
@@ -99,7 +129,7 @@ def jws_header(value: bytes) -> dict[str, Any] | None:
     if not value.isascii():
         return None
     segments = value.split(b".")
-    if len(segments) != 3 or not all(_SEGMENT.match(s) for s in segments):
+    if len(segments) != 3 or not all(_SEGMENT.fullmatch(s) for s in segments):
         return None
     header = _b64_json(segments[0])
     return header if isinstance(header, dict) else None
@@ -128,6 +158,11 @@ def check_signature(
     the header values (TEEF-SIG-07), the key lookup by ``kid`` (TEEF-SIG-08), then the
     signature itself, checked by joserfc (TEEF-SIG-12).
     """
+    if any(byte in _WHITESPACE for byte in jws_bytes):
+        kid = signature_kid(jws_bytes.strip(_WHITESPACE))
+        return _invalid(
+            kid, "TEEF-SIG-06", "manifest.jws has trailing whitespace; a compact JWS has none"
+        )
     header = jws_header(jws_bytes)
     kid = _header_kid(header)
     if header is None:

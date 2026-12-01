@@ -16,7 +16,15 @@ from joserfc.jwk import RSAKey
 from .catalog import rule_title
 from .context import Context, Limits
 from .findings import Finding
-from .jose import decrypt_package, encrypt_package, jwe_header, sign_manifest
+from .jose import (
+    decrypt_failure,
+    decrypt_package,
+    encrypt_package,
+    jwe_header,
+    jwe_header_problem,
+    sign_manifest,
+    strip_jwe,
+)
 from .keys import KeyFileError, load_key_set, load_private_key, load_public_key
 from .parsing import parse_manifest
 from .reader import ReadResult, encryption_text, read, signature_text
@@ -107,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument(
         "--require-signature",
         action="store_true",
-        help="report a package without a verified signature as an error",
+        help="report a package without a verified signature as an error (needs --trusted-keys)",
     )
     verify.add_argument(
         "--decryption-key", type=Path, metavar="PEM", help="your private key, to open a JWE"
@@ -210,6 +218,8 @@ def _context(args: argparse.Namespace) -> Context:
         decryption_key = _private_key(
             args.decryption_key, args.decryption_key_id, args.key_password_env
         )
+    if args.require_signature and args.trusted_keys is None:
+        raise UsageError("--require-signature needs --trusted-keys to verify the signature")
     trusted = None
     if args.trusted_keys is not None:
         try:
@@ -362,7 +372,7 @@ def _refuse_existing(path: Path, force: bool) -> None:
 
 
 def _refuse_jwe(path: Path, advice: str) -> None:
-    if path.is_file() and jwe_header(_read_input(path, "package")) is not None:
+    if path.is_file() and jwe_header(strip_jwe(_read_input(path, "package"))) is not None:
         raise UsageError(f"{path} is an encrypted package; {advice}")
 
 
@@ -424,15 +434,19 @@ def _encrypt(args: argparse.Namespace) -> int:
 
 
 def _decrypt(args: argparse.Namespace) -> int:
-    data = _read_input(args.path, "package")
-    if jwe_header(data) is None:
+    data = strip_jwe(_read_input(args.path, "package"))
+    header = jwe_header(data)
+    if header is None:
         raise UsageError(f"{args.path} is not an encrypted package (compact JWE)")
+    problem = jwe_header_problem(header)
+    if problem is not None:
+        raise UsageError(f"{args.path} cannot be decrypted: {problem}")
     key = _private_key(args.key, args.kid, args.key_password_env)
     _refuse_existing(args.output, args.force)
     try:
         plain = decrypt_package(data, key)
     except (JoseError, ValueError) as error:
-        raise UsageError(f"cannot decrypt with key {args.kid}: {type(error).__name__}") from None
+        raise UsageError(decrypt_failure(header, key, error)) from None
     _write_new(args.output, plain, args.force)
     return EXIT_VALID
 
