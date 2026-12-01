@@ -1,6 +1,6 @@
 """Build, verify and read TEEF (TPRM Evidence Exchange Format) packages."""
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 SCHEMA_VERSION = "0.1.0"
 """The TEEF schema version this package reads and writes."""
