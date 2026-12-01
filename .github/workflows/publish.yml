@@ -16,6 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check out the spec repo for the conformance tests
+        uses: actions/checkout@v4
+        with:
+          repository: stalpers/TEEF
+          path: spec
+
+      # Keep it out of the workspace, so ruff and the sdist do not pick it up
+      - name: Move the spec repo out of the workspace
+        run: mv spec "$RUNNER_TEMP/teef-spec"
+
       - uses: astral-sh/setup-uv@v6
 
       - name: Install
@@ -37,6 +47,8 @@ jobs:
 
       - name: Test
         run: uv run pytest
+        env:
+          TEEF_SPEC_DIR: ${{ runner.temp }}/teef-spec
 
       - name: Build
         run: uv build

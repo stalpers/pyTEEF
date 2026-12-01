@@ -268,4 +268,4 @@ Tests that compare against the specification use a checkout of the [spec reposit
 
 ## License
 
-Apache License, Version 2.0. See [LICENSE](LICENSE).
+Apache License, Version 2.0. See [LICENSE](https://github.com/stalpers/pyTEEF/blob/main/LICENSE).
