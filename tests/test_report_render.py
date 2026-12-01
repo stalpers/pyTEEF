@@ -202,3 +202,49 @@ def test_source_shows_name_not_local_path(tmp_path: Path) -> None:
     assert "incoming.zip" in html
     assert "private-folder" not in html
     assert str(tmp_path) not in html
+
+
+def signed_encrypted_report(tmp_path: Path, *, signed: bool = True, encrypted: bool = True) -> str:
+    from joserfc.jwk import KeySet, RSAKey
+
+    from teef import Context
+
+    signer = RSAKey.generate_key(2048, parameters={"kid": "pub-1"}, private=True)
+    recipient = RSAKey.generate_key(2048, parameters={"kid": "rec-1"}, private=True)
+    supplier = Organization(name="Example Supplier AG")
+    pkg = Package(supplier, Subject(organization=supplier, service="Backup"))
+    pkg.add_evidence(
+        Evidence(id="policy", kind="policy", title="Policy", content=InlineContent(text="RPO 24h."))
+    )
+    path = tmp_path / ("p.jwe" if encrypted else "p.zip")
+    pkg.write_zip(
+        path,
+        sign_with=signer if signed else None,
+        encrypt_for=recipient if encrypted else None,
+    )
+    context = Context(decryption_key=recipient, trusted_keys=KeySet([signer]))
+    return render_html(read(path, context), generated_at=GENERATED)
+
+
+def test_report_signed_and_encrypted(tmp_path: Path) -> None:
+    html = signed_encrypted_report(tmp_path)
+    assert "<dt>Signature</dt><dd>verified (kid pub-1)</dd>" in html
+    assert "<dt>Encryption</dt><dd>Encrypted for kid rec-1</dd>" in html
+    row = re.search(r"<tr[^>]*>(?:(?!</tr>).)*manifest\.jws.*?</tr>", html, re.S)
+    assert row is not None
+    assert "signature" in row.group(0) and "undeclared" not in row.group(0)
+
+
+def test_report_unsigned_says_none(tmp_path: Path) -> None:
+    html = signed_encrypted_report(tmp_path, signed=False, encrypted=False)
+    assert "<dt>Signature</dt><dd>none</dd>" in html
+    assert "<dt>Encryption</dt>" not in html
+
+
+def test_report_signature_without_manifest(tmp_path: Path) -> None:
+    folder = tmp_path / "pkg"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    (folder / "manifest.jws").write_text("a..b", encoding="utf-8")
+    html = render_html(read(folder), generated_at=GENERATED)
+    assert "<dt>Signature</dt>" in html and "present, not verified" in html

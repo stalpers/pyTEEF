@@ -82,9 +82,19 @@
     <dt>Supersedes</dt><dd><code class="value">{{ manifest.supersedes }}</code></dd>
 {% endif %}
     <dt>Source</dt><dd class="value">{{ source_name }}</dd>
+    <dt>Signature</dt><dd>{{ signature }}</dd>
+{% if encryption %}
+    <dt>Encryption</dt><dd>{{ encryption }}</dd>
+{% endif %}
   </dl>
 {% else %}
-  <dl class="facts"><dt>Source</dt><dd class="value">{{ source_name }}</dd></dl>
+  <dl class="facts">
+    <dt>Source</dt><dd class="value">{{ source_name }}</dd>
+    <dt>Signature</dt><dd>{{ signature }}</dd>
+{% if encryption %}
+    <dt>Encryption</dt><dd>{{ encryption }}</dd>
+{% endif %}
+  </dl>
 {% endif %}
   <p class="verdict"><span class="pill {{ 'pill-valid' if result.valid else 'pill-invalid' }}">{{ 'VALID' if result.valid else 'INVALID' }}</span>
     {{ result.errors|length }} error{{ '' if result.errors|length == 1 else 's' }}, {{ result.warnings|length }} warning{{ '' if result.warnings|length == 1 else 's' }}</p>

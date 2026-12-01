@@ -19,7 +19,7 @@ from .findings import Finding
 from .jose import decrypt_package, encrypt_package, jwe_header, sign_manifest
 from .keys import KeyFileError, load_key_set, load_private_key, load_public_key
 from .parsing import parse_manifest
-from .reader import ReadResult, read
+from .reader import ReadResult, encryption_text, read, signature_text
 from .report import render_html
 from .serialize import zip_bytes
 
@@ -247,15 +247,10 @@ def _count(n: int, noun: str) -> str:
 
 
 def _sig_lines(result: ReadResult) -> list[str]:
-    signature = result.signature
-    if signature is None:
-        lines = ["Signature: none"]
-    elif signature.status == "not verified":
-        lines = ["Signature: present, not verified"]
-    else:
-        lines = [f"Signature: {signature.status} (kid {signature.kid})"]
-    if result.encryption is not None:
-        lines.append(f"Encrypted for kid {result.encryption.kid}")
+    lines = [f"Signature: {signature_text(result)}"]
+    encryption = encryption_text(result)
+    if encryption is not None:
+        lines.append(encryption)
     return lines
 
 

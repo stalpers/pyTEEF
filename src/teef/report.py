@@ -17,7 +17,7 @@ from . import SCHEMA_VERSION, __version__
 from .catalog import rule_title
 from .findings import Finding
 from .models import Evidence, FileContent, Manifest
-from .reader import ReadResult
+from .reader import ReadResult, encryption_text, signature_text
 
 _LOCATION = re.compile(r"^/(evidence|questionnaires)/(\d+)(?:/responses/(\d+))?(?:/|$)")
 
@@ -157,6 +157,9 @@ def _environment() -> Environment:
     )
 
 
+_SIDE_FILES = {"manifest.jws": "signature", "manifest.tst": "timestamp"}
+
+
 def _source_name(result: ReadResult) -> str:
     """Return the name of the file or folder that was read, without its local path."""
     return result.source.resolve().name or str(result.source)
@@ -184,7 +187,7 @@ def render_html(result: ReadResult, *, generated_at: datetime | None = None) -> 
         if isinstance(item.content, FileContent)
     }
     files = [
-        (path, len(data), *declared.get(path, (None, "undeclared")))
+        (path, len(data), *declared.get(path, (None, _SIDE_FILES.get(path, "undeclared"))))
         for path, data in sorted(result.files.items())
     ]
     questionnaire_all = [
@@ -206,6 +209,8 @@ def render_html(result: ReadResult, *, generated_at: datetime | None = None) -> 
         evidence_all=[f for found in placement.evidence.values() for f in found],
         questionnaire_all=questionnaire_all,
         files=files,
+        signature=signature_text(result),
+        encryption=encryption_text(result),
         file_sizes={path: len(data) for path, data in result.files.items()},
         has_report_details=any(
             item.assurance_report is not None or item.certification is not None for item in evidence

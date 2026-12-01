@@ -87,6 +87,23 @@ def _check_signature(
     return check_signature(value, manifest_bytes, context.trusted_keys)
 
 
+def signature_text(result: ReadResult) -> str:
+    """Return the signature status as the text output and the report word it."""
+    signature = result.signature
+    if signature is None:
+        return "none"
+    if signature.status == "not verified":
+        return "present, not verified"
+    return f"{signature.status} (kid {signature.kid})"
+
+
+def encryption_text(result: ReadResult) -> str | None:
+    """Return "Encrypted for kid X" for an encrypted package, otherwise None."""
+    if result.encryption is None:
+        return None
+    return f"Encrypted for kid {result.encryption.kid}"
+
+
 def read(
     path: str | os.PathLike[str],
     context: Context | None = None,
