@@ -50,7 +50,15 @@ def test_no_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
 def test_json_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["verify", "--json", str(invalid_manifest(tmp_path))]) == 1
     data = json.loads(capsys.readouterr().out)
-    assert set(data) == {"source", "result", "packageId", "errors", "warnings"}
+    assert set(data) == {
+        "source",
+        "result",
+        "packageId",
+        "errors",
+        "warnings",
+        "signature",
+        "encryption",
+    }
     assert data["result"] == "invalid"
     assert data["packageId"] == example_package().package_id  # schema-valid, so it loads
     assert all(set(e) == {"ruleId", "title", "message", "location"} for e in data["errors"])
