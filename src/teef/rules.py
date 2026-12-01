@@ -18,7 +18,7 @@ from .schema import check_schema
 Check = Callable[[dict[str, Any], Mapping[str, bytes]], list[Finding]]
 
 SUPPORTED_SCHEMA_VERSION = "0.1.0"
-SIGNATURE_FILES = frozenset({"manifest.jws", "manifest.tst"})
+SIGNATURE_FILES = frozenset({"manifest.jws"})
 RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
     | {f"COM{i}" for i in range(1, 10)}

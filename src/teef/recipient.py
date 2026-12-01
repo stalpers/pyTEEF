@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from .context import Context
 from .findings import Finding
-from .rules import SIGNATURE_FILES, _date, _dicts, _evidence
+from .rules import _date, _dicts, _evidence
 
 RecipientCheck = Callable[[dict[str, Any], Mapping[str, bytes], Context], list[Finding]]
 
@@ -192,16 +192,11 @@ def check_missing_scope(
 def check_unverified_proofs(
     manifest: dict[str, Any], files: Mapping[str, bytes], context: Context
 ) -> list[Finding]:
-    """TEEF-SIG-12: a timestamp, or a signature without trusted keys, that teef cannot verify."""
-    unverified = SIGNATURE_FILES & set(files)
-    if context.trusted_keys is not None:
-        unverified -= {"manifest.jws"}
-    messages = {
-        "manifest.jws": "manifest.jws was not verified: no trusted keys were given"
-        " (use --trusted-keys)",
-        "manifest.tst": "manifest.tst is present but teef does not verify timestamps",
-    }
-    return [_warning("TEEF-SIG-12", messages[name], None) for name in sorted(unverified)]
+    """TEEF-SIG-12: a signature that teef cannot verify because no trusted keys were given."""
+    if "manifest.jws" not in files or context.trusted_keys is not None:
+        return []
+    message = "manifest.jws was not verified: no trusted keys were given (use --trusted-keys)"
+    return [_warning("TEEF-SIG-12", message, None)]
 
 
 # --- assurance reports and certificates ------------------------------------------

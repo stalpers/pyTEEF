@@ -210,7 +210,12 @@ def test_undeclared_file() -> None:
 
 
 def test_manifest_jws_allowed() -> None:
-    assert rule_ids(manifest(), {"manifest.jws": b"x", "manifest.tst": b"y"}) == set()
+    assert rule_ids(manifest(), {"manifest.jws": b"x"}) == set()
+
+
+def test_manifest_tst_is_undeclared() -> None:
+    # Timestamps (TEEF-SIG-09, 10) are withdrawn, so manifest.tst is an undeclared file.
+    assert rule_ids(manifest(), {"manifest.tst": b"y"}) == {"TEEF-ARC-01"}
 
 
 @pytest.mark.parametrize("name", ["con", "nul.txt", "com1.json", "lpt9"])

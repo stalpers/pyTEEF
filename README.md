@@ -98,7 +98,7 @@ Mistakes in a single object, such as an `answered` response without an answer or
 | TEEF-AR-02, 03 | Type 1 reports cover one date, type 2 reports cover more than one |
 | TEEF-EV-11 | Every declared file is present and matches its digest |
 | TEEF-ARC-01, 03, 06 | No undeclared files, reserved device names, or case-insensitive path collisions |
-| TEEF-SIG-03 to 08, 11, 12, 13 | Signing, encryption and signature checks, see "Sign and encrypt" |
+| TEEF-SIG-03 to 08, 11, 12, 13 | Signing, encryption and signature checks, see "Sign and encrypt". Trusted timestamps (TEEF-SIG-09, 10) are withdrawn from the spec, so a `manifest.tst` is rejected as an undeclared file |
 
 `write_dir` and `write_zip` raise `PackageValidationError` with the findings when any rule is broken, and write nothing. `teef.check_package(manifest_dict, files)` runs the same checks on any manifest.
 
@@ -176,9 +176,9 @@ Besides every check above, reading adds:
 | TEEF-EV-10 | Evidence without a stated scope |
 | TEEF-ANS-12 | A questionnaire or version you did not list as known |
 | TEEF-URI-06 | An external link that appears to carry credentials |
-| TEEF-SIG-12 | An invalid signature is an error. A signature or timestamp that teef did not verify (no trusted keys, or timestamps) is a warning |
+| TEEF-SIG-12 | An invalid signature is an error. A signature that teef could not verify because no trusted keys were given is a warning |
 
-Not covered yet: timestamps (TEEF-SIG-09, 10), keys held in a KMS or HSM, and checks against questionnaire definitions (TEEF-ANS-11, 14).
+Not covered yet: keys held in a KMS or HSM, and checks against questionnaire definitions (TEEF-ANS-11, 14).
 
 ## Sign and encrypt
 

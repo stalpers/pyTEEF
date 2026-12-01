@@ -157,7 +157,7 @@ def _environment() -> Environment:
     )
 
 
-_SIDE_FILES = {"manifest.jws": "signature", "manifest.tst": "timestamp"}
+_SIDE_FILES = {"manifest.jws": "signature"}
 
 
 def _source_name(result: ReadResult) -> str:
