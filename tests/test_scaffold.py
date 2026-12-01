@@ -1,10 +1,11 @@
+from importlib.metadata import version
 from importlib.resources import files
 
 
 def test_version_constants() -> None:
     import teef
 
-    assert teef.__version__ == "0.1.0.dev0"
+    assert teef.__version__ == version("teef")
     assert teef.SCHEMA_VERSION == "0.1.0"
 
 
